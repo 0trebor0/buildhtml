@@ -111,6 +111,7 @@ if (false) {
   const controller = { module: './status-panel.js', export: 'StatusPanel', elements: [doc.p('Waiting')] };
   doc.saveBundle('public', { controller });
   doc.compile({ output: 'class', controller });
+  doc.renderStream({ retainOutput: false });
   // @ts-expect-error filename must be a string
   doc.saveBundle('public/index.html', { filename: 123 });
   // @ts-expect-error bundle paths must be strings

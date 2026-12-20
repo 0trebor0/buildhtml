@@ -13,6 +13,18 @@ rather than complete records.
 
 ## [Unreleased]
 
+### Performance
+
+- Keyed table lists update simple text cells in place without building a
+  replacement DOM row for each item.
+- Keyed table rows with property getters use the normal renderer, preserving
+  their existing update behavior.
+- Simple keyed table rows collect only changed text and class values during
+  validation, avoiding a second walk over unchanged cells.
+
+- HTML rendering assembles each subtree in one pass, reducing intermediate
+  string allocations for large dashboards.
+
 ### Security
 
 - Head-only CSP nonces bypass document and middleware caches, and ordinary HTML
@@ -34,6 +46,28 @@ rather than complete records.
   request, so a builder-supplied CSP nonce cannot leak into another response.
 
 ### Added
+
+- `tbody.bulkRows()` renders static table rows from escaped node definitions
+  without allocating an Element for every row and cell. Table live lists support
+  `containerTag: 'tbody'` for reactive rows with existing keyed updates.
+
+- `createFragmentCache()` reuses trusted HTML sections across fresh page
+  renders with entry and byte limits and optional expiry.
+
+- `renderStream({ loadBody })` sends a page shell before asynchronous data
+  loading finishes and signals cancellation when the consumer disconnects.
+
+- Public routes can opt into a stale-while-revalidate grace period through
+  `createCachedRenderer()`. Concurrent requests share one background rebuild.
+
+- `TemplateParser.prepare(source)` parses reusable templates once and builds a
+  fresh document with each request's variables.
+- Response caching supports optional expiry through `cacheTtlMs` and a combined
+  UTF-8 HTML byte budget through `cacheMaxBytes`.
+
+- `renderStream({ retainOutput: false })` streams without keeping a copy of
+  the completed HTML. The default still makes streamed output available to
+  `output()` and `save()`.
 
 - Class compilation and `saveBundle()` can initialize an external controller
   with direct references to authored DOM elements after mount.

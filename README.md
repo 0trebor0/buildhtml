@@ -1022,6 +1022,12 @@ The docs site carries the complete reference: every [node definition key](https:
 
 ## `.bhtml` templates
 
+For a template reused across requests, call `new TemplateParser().prepare(source)`
+at startup. It returns a function that accepts fresh variables and builds a fresh
+`Document`. Load the source once at startup to avoid request-time file reads.
+Preparing skips parsing on subsequent requests. Loops and rendering still run
+with each request's variables.
+
 For teams that prefer an indentation-based template syntax:
 
 ```text
@@ -1075,6 +1081,28 @@ the same name. Values are interpolated once per iteration, so text inserted from
 a variable stays literal. An unresolved token in an attribute stays visible.
 
 ## Reactive lists
+
+For large tables, `tbody.bulkRows(rows, renderRow)` appends static rows from
+`tr` node definitions. Text values are escaped and scoped CSS is collected
+for the page. Use a table's live list for rows that need browser updates:
+
+```javascript
+const table = doc.create('table');
+table.create('tbody').bulkRows(archivedRows, row => ({
+  tag: 'tr',
+  children: [{ tag: 'td', text: row.name }],
+}));
+
+doc.states({ activeRows });
+table.liveList('activeRows', row => ({
+  tag: 'tr',
+  children: [{ tag: 'td', text: row.name }],
+}), { containerTag: 'tbody', key: 'id' });
+```
+
+`bulkRows()` returns the tbody. It can skip rows when the callback returns
+`null` or `undefined`. Static row definitions are emitted as HTML. For row
+events, keyed reuse, and state updates use `liveList()` with a `tbody` container.
 
 `liveList()` server-renders an array and updates it in the browser when watched state changes.
 A list can start empty and update when its state key is assigned in the browser.
@@ -1320,6 +1348,31 @@ The complete [routing example](example/routing.js) serves API and static routes 
 
 `renderStream()` renders on demand and applies real backpressure, but at **top-level body node granularity**: the head goes out first, then one chunk per node in the document body.
 
+For HTTP responses that only need to send the HTML once, use
+`renderStream({ retainOutput: false })`. The streamed markup stays the same.
+After successful streaming, `output()` is empty and `save()` cannot recover
+the streamed page. The default retains the completed output.
+
+To stream a shell during data loading, build the head and shell before calling
+`renderStream({ loadBody })`. The loader receives an abort signal and returns a
+synchronous function that appends the loaded body to the same document:
+
+```javascript
+doc.h1('Operations dashboard');
+const stream = doc.renderStream({
+  retainOutput: false,
+  async loadBody(signal) {
+    const rows = await fetchDashboardRows({ signal });
+    return page => page.p(`${rows.length} services loaded`);
+  },
+});
+stream.pipe(res);
+```
+
+The head and shell are emitted before the loader runs. Append body content in
+the returned function. Handle stream errors in your HTTP pipeline because an
+upstream error can occur after the response has started.
+
 That distinction decides whether streaming helps you. A subtree renders in a single call, so a page assembled under one root element emits its whole body as one chunk and streaming gains little over `render()`. Measured on 20,000 paragraphs: wrapped in a root `<div>`, 3 chunks with the first arriving at 81% of total render time; as 20,000 top-level nodes, 20,002 chunks with the first at 10%. Put several top-level nodes in the body if you want incremental delivery.
 
 ```javascript
@@ -1341,6 +1394,23 @@ Streaming differs from `render()` in three ways, all consequences of sending the
 The markup is otherwise identical. Use `render()` when you want a cached or minified response, and `renderStream()` when time-to-first-byte matters more.
 
 ### Cache Express responses
+
+Use a separate fragment cache when the page must render fresh but some
+sections can be shared between requests. Create it once and key each section
+by its data version and any relevant display variants.
+
+```javascript
+const { createFragmentCache } = require('@trebor/buildhtml');
+const fragment = createFragmentCache({ maxBytes: 4 * 1024 * 1024, ttlMs: 5000 });
+
+doc.raw(fragment('overview:' + dataVersion, () => renderOverviewHtml()));
+```
+
+The callback returns trusted HTML synchronously. Keep reactive bindings and
+generated scoped CSS in the surrounding document. The cache defaults to 128
+entries and an 8 MiB UTF-8 budget. A zero TTL disables expiration. Create an
+independent cache per use case and share keys only when the rendered content
+can be shared safely.
 
 ```javascript
 const { createCachedRenderer } = require('@trebor/buildhtml');
@@ -1369,6 +1439,11 @@ app.get('/dashboard', createCachedRenderer(
 | `builderFn` | `(req) => Document \| Promise<Document>` | Builds on a cache miss |
 | `cacheKeyOrFn` | string or `(req) => string` | Selects the cache entry; empty skips caching |
 | `options.nonce` | `(req) => string` | Supplies a fresh per-response CSP nonce and bypasses rendered HTML caching |
+| `options.staleWhileRevalidateMs` | number | For a public cache key, serves expired HTML during this grace period while one refresh runs. Requires a positive `cacheTtlMs` |
+
+Leave stale revalidation disabled for private or permission-dependent responses.
+During the grace period, a failed refresh leaves the previous response
+available. After the grace period, requests wait for a fresh build.
 
 Concurrent misses for the same key share one build. Include every value that changes the response in the cache key—especially identity, permissions, and locale.
 
@@ -1945,6 +2020,8 @@ configure({
 | `debug` | Exposes `window.BuildHTMLDebug.inspect()` in development pages |
 | `poolSize` | Maximum reusable object pool size |
 | `cacheLimit` | LRU response-cache entry limit |
+| `cacheTtlMs` | Response lifetime in milliseconds. Default `0` disables expiry |
+| `cacheMaxBytes` | Combined UTF-8 size of cached HTML. Default `0` disables the byte cap |
 | `maxComputedFnSize` | Maximum serialized computed callback size |
 | `maxEventFnSize` | Maximum serialized event callback size |
 | `enableMetrics` | Enables runtime counters and timings |
@@ -2003,7 +2080,9 @@ doc.h1('Hello from ESM');
 console.log(doc.render());
 ```
 
-`responseCache` is deliberately not a named ESM export. It is a live accessor that returns a new cache whenever `configure({ cacheLimit })` changes the limit, and a static ESM binding would freeze the value captured at import time. Reach it through the default export:
+`responseCache` is a live accessor that returns a new cache when configuration
+changes its entry limit, lifetime, or byte cap. Reach it through the ESM default
+export:
 
 ```javascript
 import buildhtml from '@trebor/buildhtml';
@@ -2025,6 +2104,52 @@ const { metrics } = require('@trebor/buildhtml/metrics');
 These subpaths and the package root are the supported entry points. Reaching into `lib/` directly is not supported and may change without a major release.
 
 ## Benchmarks
+
+Run `npm run benchmark:dashboard` for a loopback HTTP benchmark with a
+separate server process for each mode. It reports throughput, first-byte and
+total latency, event-loop delay, sampled server memory, render counts, and
+errors. It compares uncached responses, cache hits, shared misses, and both
+stream retention modes under ordinary and throttled clients. Set
+`BUILDHTML_DASHBOARD_ROWS`, `BUILDHTML_DASHBOARD_REQUESTS`, and
+`BUILDHTML_DASHBOARD_CONCURRENCY` to vary the load.
+Set `BUILDHTML_DASHBOARD_FETCH_MS` to compare streaming after a simulated data
+wait with sending the dashboard shell during that wait.
+Set `BUILDHTML_DASHBOARD_FRAGMENTS=1` to compare rebuilding all tables with
+reusing cached tables while rendering a fresh page on every request.
+Set `BUILDHTML_DASHBOARD_BULK=1` to compare regular row construction with
+uncached `tbody.bulkRows()`. Both pages include a reactive table. The benchmark compares
+complete HTTP responses after normalizing the generated client runtime name.
+Set `BUILDHTML_DASHBOARD_REACTIVE=1` to compare ordinary and keyed reactive
+rows under HTTP load. It verifies the server-rendered table HTML and measures
+navigation and updates to every row in two concurrent Chromium pages.
+Set `BUILDHTML_DASHBOARD_UPDATE_ROWS` to change only that many leading rows
+per update while still checking the values and identity of every row.
+Add `BUILDHTML_DASHBOARD_REACTIVE_SOAK_SECONDS` to sustain those updates and
+sample Chromium paint events, post-collection JavaScript heap, and DOM counts.
+Paint timing starts before the update and ends at the first traced renderer
+paint in that tab. It does not measure compositor presentation.
+The update percentiles exclude paint-traced rounds. The soak also reports the
+range of p95 values from consecutive ten-update windows.
+Set `BUILDHTML_DASHBOARD_DEFER_OFFSCREEN=1` with reactive mode to defer
+rendering of offscreen dashboard sections with `content-visibility: auto`.
+The benchmark reserves an estimated section height for scrolling, retains and
+updates all keyed rows, and checks that the last section renders when scrolled
+into view.
+
+For a dashboard with similarly sized sections, apply the style to each table
+wrapper and replace the estimate with the typical height of one section.
+
+```javascript
+doc.globalCss('.dashboard-section', {
+  contentVisibility: 'auto',
+  containIntrinsicBlockSize: 'auto 20000px',
+});
+```
+Set `BUILDHTML_DASHBOARD_SWR=1` to compare blocking expiry with serving stale
+HTML during a simulated refresh. Set `BUILDHTML_DASHBOARD_SOAK_SECONDS` to run
+uncached streaming for at least that many seconds. The soak reports server heap
+and RSS after explicit garbage collection at 15-second checkpoints. Run one
+optional benchmark mode at a time.
 
 ```bash
 npm run benchmark

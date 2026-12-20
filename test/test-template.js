@@ -19,6 +19,25 @@ function test(name, fn) {
 }
 
 /* ---- Basic Elements ---- */
+test('Prepared templates build independently with the usual interpolation semantics', () => {
+  const { TemplateParser } = require('..');
+  const source = [
+    '---', 'title "Dashboard #{name}"', 'link "/#{name}.css"', '---',
+    'h1 "Hello #{name}"', 'a(href="/#{name}") "Link"',
+    '?each item in items', '  p "#{item} #{name}"',
+  ].join('\n');
+  const prepare = new TemplateParser().prepare(source);
+  const first = prepare({ name: 'First', items: ['A'] });
+  const second = prepare({ name: 'Second', items: ['B'] });
+  assert(first.render() === renderTemplate(source, { name: 'First', items: ['A'] }), 'first render matches ordinary compilation');
+  const html = second.render();
+  assert(html === renderTemplate(source, { name: 'Second', items: ['B'] }), 'second render matches ordinary compilation');
+  assert(html.includes('B Second') && !html.includes('First'), 'loop variables and globals are independent of the first render');
+  const multiline = 'div "#{name}"\n  | Continued';
+  assert(new TemplateParser().prepare(multiline)({ name: '' }).render() === renderTemplate(multiline, { name: '' }),
+    'an empty first line does not add a newline');
+});
+
 test('Basic tags', () => {
   const html = renderTemplate(`h1 "Hello World"`);
   assert(html.includes('<h1>Hello World</h1>'), 'h1 with text');

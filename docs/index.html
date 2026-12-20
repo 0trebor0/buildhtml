@@ -502,6 +502,7 @@ doc.dataTable(null, [                       // autoHeaders: keys of the first ro
 
 const html = doc.render();</code></pre>
         <p>A <code>null</code> row renders an empty <code>&lt;tr&gt;</code>. A non-array <code>headers</code> value is ignored.</p>
+        <p>Use <code>tbody.bulkRows(rows, renderRow)</code> for static <code>tr</code> definitions. Use <code>table.liveList(stateKey, renderRow, { containerTag: 'tbody' })</code> for rows that update with state.</p>
         <p><code>each()</code> and <code>when()</code> help you stay in one chain:</p>
         <pre><code>const { page } = require('@trebor/buildhtml');
 
@@ -965,9 +966,12 @@ doc.h1('Static file');
 
 const html = doc.render();          // string
 const json = doc.toJSON();          // serialisable definition</code></pre>
-        <p><code>doc.renderStream()</code> returns a Node <code>Readable</code> for streaming, and <code>doc.save(path)</code> writes the page to disk — useful for static site generation.</p>
+        <p><code>doc.renderStream()</code> returns a Node <code>Readable</code> for streaming, and <code>doc.save(path)</code> writes the page to disk — useful for static site generation. Use <code>renderStream({ retainOutput: false })</code> to stream a response without retaining the emitted HTML. After a successful stream in that mode, <code>output()</code> is empty.</p>
+        <p>Use <code>renderStream({ loadBody })</code> to send the head and shell while the remaining data loads. The loader receives an abort signal and returns a synchronous function that appends the body content. Handle stream errors because the response may have started before the loader fails.</p>
         <div class="callout warning"><p><strong><code>render()</code> consumes the document.</strong> It clears the body and releases pooled elements, so call it once. Build a fresh document per request; that is also what makes concurrent requests safe.</p></div>
         <p>For caching, <code>createCachedRenderer</code> from the <code>middleware</code> subpath returns an Express-style <code>(req, res, next)</code> middleware that caches rendered HTML by key.</p>
+        <p>For public cache keys, configure a positive <code>cacheTtlMs</code> and pass <code>staleWhileRevalidateMs</code> to the middleware to serve expired HTML briefly while one refresh runs.</p>
+        <p>Use <code>createFragmentCache()</code> to reuse trusted HTML for a stable page section while rebuilding the surrounding document. Pass a versioned key and synchronous HTML builder to the returned function, then insert the result with <code>doc.raw()</code>.</p>
       </section>
 
       <section id="tut-validation" data-search="tutorial validation validate inspects document before send returns valid errors warnings const page require trebor buildhtml validation states count meaningful text button labelled report true empty">
@@ -1430,6 +1434,7 @@ div#app.container
           <tbody>
             <tr><td><code>compileTemplate</code></td><td><code>source, variables?</code></td><td>A modifiable <code>Document</code>.</td></tr>
             <tr><td><code>renderTemplate</code></td><td><code>source, variables?</code></td><td>Rendered HTML.</td></tr>
+            <tr><td><code>new TemplateParser().prepare</code></td><td><code>source</code></td><td>A function that builds a fresh <code>Document</code> from request variables without parsing the source again.</td></tr>
             <tr><td><code>compileFile</code></td><td><code>path, variables?</code></td><td>A <code>Document</code>; file reading is synchronous.</td></tr>
             <tr><td><code>renderFile</code></td><td><code>path, variables?</code></td><td>Rendered HTML; file reading is synchronous.</td></tr>
             <tr><td><code>templateEngine</code></td><td><code>path, options, callback</code></td><td>Express view-engine callback result.</td></tr>
@@ -1890,6 +1895,8 @@ jobCode.input.addClass('field-input').css({ width: '100%' });</code></pre>
               <tr><td><code>debug</code></td><td>In development mode, exposes <code>window.BuildHTMLDebug.inspect()</code> with state keys, bindings, events, callback counts and sources, rejected callback registrations, and hydration time. It is emitted even when a rejected callback was the page's only browser behavior. Keep it disabled in production.</td></tr>
               <tr><td><code>poolSize</code></td><td>Maximum reusable object pool size.</td></tr>
               <tr><td><code>cacheLimit</code></td><td>Response LRU entry limit.</td></tr>
+              <tr><td><code>cacheTtlMs</code></td><td>Response lifetime in milliseconds. Zero disables expiry.</td></tr>
+              <tr><td><code>cacheMaxBytes</code></td><td>Combined UTF-8 size of cached HTML. Zero disables the byte cap.</td></tr>
               <tr><td><code>maxComputedFnSize</code></td><td>Maximum serialized computed callback size.</td></tr>
               <tr><td><code>maxEventFnSize</code></td><td>Maximum serialized event callback size.</td></tr>
               <tr><td><code>enableMetrics</code></td><td>Enables runtime counters and timings.</td></tr>

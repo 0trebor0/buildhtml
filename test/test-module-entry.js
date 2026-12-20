@@ -47,7 +47,7 @@ const pkg = require('../package.json');
 const EXPECTED_NAMED = [
   'Document', 'page', 'renderFromJSON', 'renderJSON', 'Element', 'Head', 'CONFIG', 'configure',
   'components', 'TemplateParser', 'parseTemplate', 'renderTemplate', 'compileTemplate',
-  'renderFile', 'compileFile', 'templateEngine', 'createCachedRenderer', 'clearCache',
+  'renderFile', 'compileFile', 'templateEngine', 'createCachedRenderer', 'createFragmentCache', 'clearCache',
   'getCacheStats', 'resetPools', 'healthCheck', 'Metrics', 'metrics',
   'compileLiveList', 'compileHashRouter', 'compileHistoryRouter', 'compileViews',
 ];

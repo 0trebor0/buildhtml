@@ -38,6 +38,7 @@ export const {
 
   // Middleware
   createCachedRenderer,
+  createFragmentCache,
   clearCache,
   getCacheStats,
   resetPools,

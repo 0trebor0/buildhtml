@@ -959,6 +959,79 @@ async function run() {
     }, movedSource);
     assert.deepEqual(movedMount, { controllerReady: true, hostPreserved: true, existingEmpty: true });
 
+    const reactiveTable = new Document();
+    reactiveTable.states({ rows: [{ id: 'a', label: 'First &' }] });
+    const mixedTable = reactiveTable.create('table');
+    mixedTable.create('tbody').id('static-table-rows').bulkRows(['Archived'], label => ({
+      tag: 'tr', children: [{ tag: 'td', text: label }],
+    }));
+    mixedTable.liveList('rows', row => ({
+      tag: 'tr', children: [{ tag: 'td', text: row.label }, {
+        tag: 'td', children: [{ tag: 'button', text: 'Update', on: { click: () => { State.rows[0].label = 'Updated'; } } }],
+      }],
+    }), { containerTag: 'tbody', key: 'id' }).id('reactive-table');
+    reactiveTable.states({ simpleRows: [{ id: 'simple', label: 'Plain', color: 'before' }] });
+    mixedTable.liveList('simpleRows', row => ({
+      tag: 'tr', children: [row.rich
+        ? { tag: 'td', attrs: { title: 'Rich cell' }, children: [{ tag: 'strong', text: row.label }] }
+        : { tag: 'td', class: row.color, text: row.label }],
+    }), { containerTag: 'tbody', key: 'id' }).id('reactive-fast-table');
+    const tableHtml = reactiveTable.render();
+    assert.match(tableHtml, /<tbody id="reactive-table"><tr><td>First &amp;<\/td>/);
+    assert.equal((tableHtml.match(/window\._mkEl\.patchTextRow=function /g) || []).length, 1);
+    await page.setContent(tableHtml);
+    const row = page.locator('table > #reactive-table > tr').first();
+    await row.evaluate(node => { node.originalRow = true; });
+    await row.getByRole('button', { name: 'Update' }).click();
+    assert.equal(await row.locator('td').first().textContent(), 'Updated');
+    assert.equal(await row.evaluate(node => node.originalRow), true, 'keyed update retains the original row');
+    assert.equal(await page.locator('table > tbody > tr').count(), 3);
+    assert.equal(await page.locator('#static-table-rows td').textContent(), 'Archived');
+
+    const fastRow = page.locator('#reactive-fast-table tr');
+    await fastRow.evaluate(node => {
+      node.originalText = node.cells[0].firstChild;
+      node.originalCell = node.cells[0];
+      State.simpleRows = [{ id: 'simple', label: 'Plain <updated>', color: 'after' }];
+    });
+    assert.equal(await fastRow.locator('td').textContent(), 'Plain <updated>');
+    assert.equal(await fastRow.locator('td').getAttribute('class'), 'after');
+    assert.equal(await fastRow.evaluate(node => node.cells[0].firstChild === node.originalText), true);
+    const unchanged = await fastRow.evaluate(node => {
+      const observer = new MutationObserver(() => {});
+      observer.observe(node, { attributes: true, characterData: true, childList: true, subtree: true });
+      try {
+        State.simpleRows = [{ id: 'simple', label: 'Plain <updated>', color: 'after' }];
+        return observer.takeRecords().length;
+      } finally {
+        observer.disconnect();
+      }
+    });
+    assert.equal(unchanged, 0, 'an unchanged keyed row has no DOM mutations');
+
+    await page.evaluate(() => { State.simpleRows = [{ id: 'simple', label: 'Rich', rich: true }]; });
+    assert.equal(await fastRow.locator('strong').textContent(), 'Rich');
+    assert.equal(await fastRow.locator('td').getAttribute('title'), 'Rich cell');
+
+    await page.evaluate(() => { State.simpleRows = [{ id: 'simple', label: '' }]; });
+    assert.equal(await fastRow.locator('td').textContent(), '');
+    assert.equal(await fastRow.locator('td').getAttribute('title'), null);
+    assert.equal(await fastRow.evaluate(node => node.cells[0] === node.originalCell), true);
+
+    const getterTable = new Document();
+    getterTable.states({ rows: [{ id: 'getter', label: 'Before' }] });
+    getterTable.create('table').liveList('rows', row => {
+      let reads = 0;
+      return { tag: 'tr', children: [{
+        tag: 'td',
+        get text() { return row.label + ':' + ++reads; },
+      }] };
+    }, { containerTag: 'tbody', key: 'id' }).id('getter-table');
+    await page.setContent(getterTable.render());
+    await page.evaluate(() => { State.rows = [{ id: 'getter', label: 'After' }]; });
+    assert.equal(await page.locator('#getter-table td').textContent(), 'After:2',
+      'accessor-backed row definitions use the regular renderer');
+
     console.log('Browser integration passed: bindings, lists, routing, lifecycle, CSP, compiled modules, signals, walkthrough, and automatic file bundles.');
   } finally {
     if (browser) await browser.close();

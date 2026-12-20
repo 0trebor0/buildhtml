@@ -46,6 +46,29 @@ test('page options and renderFromJSON overloads', () => {
   assert(withOptions.includes('cached'));
 });
 
+test('bulkRows matches ordinary escaped table markup and rejects a broken batch', () => {
+  const { Document } = require('..');
+  const values = ['A & B', '<tag> "quoted"'];
+  const regular = new Document();
+  const bulk = new Document();
+  const regularBody = regular.create('table').create('tbody');
+  const bulkBody = bulk.create('table').create('tbody');
+  for (const value of values) regularBody.create('tr').create('td').text(value);
+
+  assert.strictEqual(bulkBody.bulkRows(values, value => ({
+    tag: 'tr', children: [{ tag: 'td', text: value }],
+  })), bulkBody);
+  assert.strictEqual(bulkBody.html(), regularBody.html());
+
+  const previous = bulkBody.html();
+  const failure = new Error('row unavailable');
+  assert.throws(() => bulkBody.bulkRows(values, (value, index) => {
+    if (index) throw failure;
+    return { tag: 'tr', children: [{ tag: 'td', text: value }] };
+  }), error => error.cause === failure);
+  assert.strictEqual(bulkBody.html(), previous, 'no rows are appended on a failed batch');
+});
+
 test('Document aliases, head helpers, fragments, output, and save', () => {
   const doc = new api.Document();
   doc.meta('description', 'api audit')

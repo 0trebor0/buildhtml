@@ -249,6 +249,66 @@ test('LRUCache treats a zero limit as no caching', () => {
   assert.strictEqual(two.has('c'), true);
 });
 
+test('response cache bounds encoded bytes and expires entries', () => {
+  const original = { ...CONFIG };
+  const now = Date.now;
+  try {
+    let clock = 100;
+    Date.now = () => clock;
+    configure({ cacheLimit: 4, cacheTtlMs: 10, cacheMaxBytes: 5 });
+    const cache = require('..').responseCache;
+    cache.set('a', 'éé');
+    cache.set('b', 'x');
+    assert.strictEqual(cache.get('a'), 'éé');
+    cache.set('c', 'z');
+    assert.strictEqual(cache.has('b'), false, 'byte limit evicts the least recently used entry');
+    assert.strictEqual(cache.get('c'), 'z');
+    cache.set('a', 'too large');
+    assert.strictEqual(cache.has('a'), false, 'an oversized replacement invalidates the old value');
+    clock += 10;
+    assert.strictEqual(cache.get('c'), null);
+    assert.strictEqual(cache.size, 0);
+  } finally {
+    Date.now = now;
+    configure(original);
+  }
+});
+
+/** Verify reuse, key isolation, eviction, expiry, and retry after a failed build. */
+test('fragment caching reuses bounded HTML and retries failed renders', () => {
+  const { createFragmentCache, Document } = require('..');
+  const originalNow = Date.now;
+  const failure = new Error('Fragment unavailable');
+  let clock = 100;
+
+  try {
+    Date.now = () => clock;
+    const fragment = createFragmentCache({ limit: 2, maxBytes: 32, ttlMs: 10 });
+    const page = new Document();
+    const html = page.p('A & B').html();
+    page.clear();
+
+    assert.strictEqual(fragment('panel:v1', () => html), html);
+    assert.strictEqual(fragment('panel:v1', () => { throw failure; }), html);
+    assert.strictEqual(fragment('panel:v2', () => 'Second version'), 'Second version');
+    assert.strictEqual(fragment('empty', () => ''), '');
+    assert.strictEqual(fragment('empty', () => { throw failure; }), '');
+    assert.strictEqual(fragment('panel:v1', () => 'Evicted'), 'Evicted');
+
+    clock += 10;
+    assert.throws(() => fragment('panel:v1', () => { throw failure; }), error => error.cause === failure);
+    assert.throws(() => fragment('panel:v1', () => undefined), /HTML string/);
+    const output = new Document().raw(fragment('panel:v1', () => html)).render();
+    assert(output.includes('<p>A &amp; B</p>'));
+
+    const tiny = createFragmentCache({ maxBytes: 3 });
+    assert.strictEqual(tiny('wide', () => 'éé'), 'éé');
+    assert.strictEqual(tiny('wide', () => 'ok'), 'ok', 'over-budget fragments are rendered without being stored');
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
 test('minHTML keeps whitespace that separates adjacent elements', () => {
   assert.strictEqual(minHTML('<span>a</span> <span>b</span>'), '<span>a</span> <span>b</span>');
   assert.strictEqual(minHTML('<p>x</p>\n\n  <p>y</p>'), '<p>x</p> <p>y</p>');

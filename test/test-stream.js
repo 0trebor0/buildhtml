@@ -252,7 +252,85 @@ const p14 = testAsync('renderStream cleans up when the consumer destroys it earl
   assert(doc.body.length === 0, 'abandoned stream still clears the document');
 });
 
-Promise.all([p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14]).then(() => {
+const p15 = testAsync('renderStream can send without retaining output', async () => {
+  const doc = new Document();
+  doc.p('Previous render');
+  doc.render();
+  doc.p('Fresh dashboard');
+  const expected = new Document();
+  expected.p('Fresh dashboard');
+  const html = await collectStream(doc.renderStream({ retainOutput: false }));
+  assert(html === expected.render(), 'optional retention does not change the response');
+  assert(doc.output() === '', 'completed stream clears previous output without recording new output');
+  assert(doc.body.length === 0, 'document clears after streaming');
+});
+
+const p16 = testAsync('subtree assembly preserves mixed child order and escaping', async () => {
+  const doc = new Document();
+  const section = doc.create('section');
+  section.append('Before & ');
+  section.create('strong').text('Highlighted');
+  section.append(' after');
+  section.create('input').attr('value', 'a "quote"');
+
+  const html = await collectStream(doc.renderStream({ retainOutput: false }));
+
+  const expected = '<section>Before &amp; <strong>Highlighted</strong> after<input value="a &quot;quote&quot;"></section>';
+  assert(html.includes(expected), 'text, nested markup, and void elements remain in order');
+});
+
+/** Verify shell delivery before resolving the deferred body. */
+const p17 = testAsync('renderStream delivers the shell before the data resolves', async () => {
+  const doc = new Document();
+  doc.h1('Dashboard shell');
+  let release;
+  const data = new Promise(resolve => { release = resolve; });
+  const stream = doc.renderStream({ loadBody: () => data });
+
+  let received = '';
+  stream.on('data', chunk => {
+    received += chunk;
+    if (received.includes('<h1>Dashboard shell</h1>')) {
+      release(page => page.p('Fetched row'));
+    }
+  });
+  const html = await collectStream(stream);
+
+  assert(html.indexOf('Dashboard shell') < html.indexOf('Fetched row'), 'shell arrives before fetched markup');
+  assert(html.includes('Fetched row</p></body></html>'), 'fetched body and closing tags follow the shell');
+});
+
+/** Verify rejected loads and disconnected consumers both release the document. */
+const p18 = testAsync('renderStream handles deferred load rejection and cancellation', async () => {
+  const doc = new Document();
+  doc.h1('Shell');
+  const failure = new Error('Data unavailable');
+  const { rejects } = require('node:assert/strict');
+  await rejects(collectStream(doc.renderStream({
+    loadBody: async () => { throw failure; },
+  })), error => error === failure);
+  assert(doc.body.length === 0, 'a rejected load clears the shell');
+
+  const cancelled = new Document();
+  cancelled.h1('Shell');
+  let signal;
+  let release;
+  const data = new Promise(resolve => { release = resolve; });
+  const stream = cancelled.renderStream({ loadBody: abortSignal => {
+    signal = abortSignal;
+    return data;
+  } });
+  stream.resume();
+  await new Promise(resolve => setImmediate(resolve));
+  const closed = require('node:events').once(stream, 'close');
+  stream.destroy();
+  await closed;
+  release(page => page.p('Late row'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert(signal.aborted && cancelled.body.length === 0, 'disconnect cancels loading and skips a late body');
+});
+
+Promise.all([p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16, p17, p18]).then(() => {
   console.log(`\n${'='.repeat(40)}`);
   console.log(`Results: ${passed} passed, ${failed} failed`);
   console.log('='.repeat(40));

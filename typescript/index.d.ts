@@ -5,6 +5,8 @@ export interface ConfigOptions {
   mode?: 'dev' | 'prod';
   poolSize?: number;
   cacheLimit?: number;
+  cacheTtlMs?: number;
+  cacheMaxBytes?: number;
   maxComputedFnSize?: number;
   maxEventFnSize?: number;
   /** Exposes window.BuildHTMLDebug.inspect() in generated development pages. */
@@ -664,6 +666,7 @@ export declare class Element<S extends StateShape = StateShape> implements Share
    * not an Element. `filter` and `sort` also run during server rendering, and
    * `filterKeys` lists extra state keys that should trigger a re-render.
    */
+  bulkRows<T>(rows: readonly T[], renderRow: (row: T, index: number) => NodeDef | null | undefined): this;
   liveList<K extends StateKey<S>>(stateKey: K, itemFn: (item: ArrayItem<S[K]>, index: number) => NodeDef, options?: LiveListOptions<S, ArrayItem<S[K]>>): Element<S>;
 
   // Fragment rendering
@@ -804,6 +807,7 @@ export interface BindDescriptor {
 }
 
 export interface LiveListNodeDef {
+  containerTag?: 'tbody';
   stateKey: string;
   itemFn: (item: any, index: number) => NodeDef;
   key?: string;
@@ -1078,7 +1082,10 @@ export declare class Document<S extends StateShape = StateShape> implements Shar
    * call it once and build a fresh document per request.
    */
   render(): string;
-  renderStream(): import('stream').Readable;
+  renderStream(options?: {
+    retainOutput?: boolean;
+    loadBody?: (signal: AbortSignal) => ((document: Document<S>) => void) | Promise<(document: Document<S>) => void>;
+  }): import('stream').Readable;
   /**
    * Returns the **most recent** render.
    *
@@ -1278,6 +1285,7 @@ export declare class TemplateParser {
   constructor(options?: TemplateEngineOptions);
   parse(source: string, variables?: Record<string, any>): TemplateAST;
   compile(source: string, variables?: Record<string, any>): Document;
+  prepare(source: string): (variables?: Record<string, any>) => Document;
 }
 
 export declare function parseTemplate(source: string, variables?: Record<string, any>): TemplateAST;
@@ -1294,6 +1302,7 @@ export declare function templateEngine(
 // ─── Middleware ───────────────────────────────────────────────────────────────
 
 export interface MiddlewareOptions {
+  staleWhileRevalidateMs?: number;
   /** Per-response CSP nonce. Nonce-enabled rendering bypasses the rendered HTML cache. */
   nonce?: (req: any) => string;
 }
@@ -1319,12 +1328,19 @@ export declare function createCachedRenderer(
 ): (req: any, res: any, next: (err?: any) => void) => Promise<void>;
 
 export declare function clearCache(pattern?: string): void;
+export declare function createFragmentCache(options?: {
+  limit?: number;
+  maxBytes?: number;
+  ttlMs?: number;
+}): (key: string, render: () => string) => string;
 export declare function getCacheStats(): CacheStats;
 export declare function healthCheck(): HealthCheckResult;
 
 // ─── SPA Compilation ─────────────────────────────────────────────────────────
 
 export interface LiveListOptions<S extends StateShape = StateShape, Item = any> {
+  /** Place the list in a tbody under a table. Items and empty content must be tr definitions. */
+  containerTag?: 'tbody';
   /** Own item field holding a unique string or finite number. Enables row reuse. */
   key?: keyof Item & string;
   /** Client-side filter: (item, State) => boolean. Also applied server-side for initial render. */

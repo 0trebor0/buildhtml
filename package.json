@@ -56,6 +56,7 @@
     "test:types": "tsc --project typescript/tsconfig.json --noEmit",
     "benchmark": "node benchmark/render.js",
     "benchmark:scaling": "node benchmark/scaling.js",
+    "benchmark:dashboard": "node benchmark/dashboard-http.js",
     "benchmark:size": "node benchmark/runtime-size.js"
   },
   "devDependencies": {

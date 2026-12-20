@@ -396,9 +396,60 @@ const p11 = test('concurrent requests sharing a failing render all receive the e
   assert(!inFlightCache.has(key), 'in-flight entry cleaned up');
 });
 
+/** Exercise stale delivery, refresh coalescing, and recovery without real-time waits. */
+const staleRefresh = test('stale public HTML is served while a single refresh runs', async () => {
+  const { configure, CONFIG } = require('../index');
+  const originalTtl = CONFIG.cacheTtlMs;
+  const originalNow = Date.now;
+
+  try {
+    configure({ cacheTtlMs: 10 });
+    resetCache();
+    let clock = 100;
+    Date.now = () => clock;
+    let builds = 0;
+    let finishRefresh;
+    const pending = new Promise(resolve => { finishRefresh = resolve; });
+    const middleware = createCachedRenderer(async () => {
+      builds++;
+      if (builds === 2) {
+        await pending;
+        throw new Error('Refresh failed');
+      }
+      const doc = new Document();
+      doc.p('Version ' + builds);
+      return doc;
+    }, 'stale-public-test', { staleWhileRevalidateMs: 20 });
+
+    const request = async () => {
+      const response = mockRes();
+      await middleware(mockReq(), response, error => { throw error; });
+      return response._sent;
+    };
+    assert((await request()).includes('Version 1'), 'the cold request builds the first version');
+    clock = 110;
+
+    const stale = await Promise.all([request(), request(), request()]);
+    assert(stale.every(html => html.includes('Version 1')), 'all readers receive stale HTML while refresh is pending');
+    assert(builds === 2, 'only one background refresh starts');
+    finishRefresh();
+    await new Promise(resolve => setImmediate(resolve));
+    assert((await request()).includes('Version 1'), 'a failed refresh preserves the stale response inside the grace period');
+    await new Promise(resolve => setImmediate(resolve));
+    assert((await request()).includes('Version 3'), 'a later refresh publishes fresh HTML');
+
+    clock = 140;
+    assert((await request()).includes('Version 4'), 'after the grace period the caller receives a fresh build');
+  } finally {
+    resetCache();
+    Date.now = originalNow;
+    configure({ cacheTtlMs: originalTtl });
+  }
+});
+
 Promise.all([
   p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11,
-  constructorNonces, headNonces, concurrentNonces, nonceRebuildFailure,
+  constructorNonces, headNonces, concurrentNonces, nonceRebuildFailure, staleRefresh,
 ]).then(() => test(
   'clearCache(pattern) invalidates a matching in-flight render',
   async () => {
