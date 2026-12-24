@@ -400,11 +400,22 @@ const p11 = test('concurrent requests sharing a failing render all receive the e
 const staleRefresh = test('stale public HTML is served while a single refresh runs', async () => {
   const { configure, CONFIG } = require('../index');
   const originalTtl = CONFIG.cacheTtlMs;
+  const originalMetrics = CONFIG.enableMetrics;
   const originalNow = Date.now;
 
   try {
-    configure({ cacheTtlMs: 10 });
+    configure({ cacheTtlMs: 10, enableMetrics: true });
     resetCache();
+    const metric = 'middleware.cache.refreshError';
+    const before = getCacheStats().metrics.counters[metric] || 0;
+    const failure = new Error('Cold render failed');
+    const cold = createCachedRenderer(() => { throw failure; }, 'cold-failure', { staleWhileRevalidateMs: 20 });
+    let forwarded;
+    await cold(mockReq(), mockRes(), error => { forwarded = error; });
+    await new Promise(resolve => setImmediate(resolve));
+    assert(forwarded === failure, 'cold render failures reach the caller');
+    assert((getCacheStats().metrics.counters[metric] || 0) === before, 'cold failures are not refresh errors');
+
     let clock = 100;
     Date.now = () => clock;
     let builds = 0;
@@ -434,6 +445,7 @@ const staleRefresh = test('stale public HTML is served while a single refresh ru
     assert(builds === 2, 'only one background refresh starts');
     finishRefresh();
     await new Promise(resolve => setImmediate(resolve));
+    assert(getCacheStats().metrics.counters[metric] === before + 1, 'one failed shared refresh counts once');
     assert((await request()).includes('Version 1'), 'a failed refresh preserves the stale response inside the grace period');
     await new Promise(resolve => setImmediate(resolve));
     assert((await request()).includes('Version 3'), 'a later refresh publishes fresh HTML');
@@ -443,7 +455,7 @@ const staleRefresh = test('stale public HTML is served while a single refresh ru
   } finally {
     resetCache();
     Date.now = originalNow;
-    configure({ cacheTtlMs: originalTtl });
+    configure({ cacheTtlMs: originalTtl, enableMetrics: originalMetrics });
   }
 });
 

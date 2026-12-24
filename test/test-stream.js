@@ -2,6 +2,12 @@
 
 const { Document } = require('../index');
 
+// Only the final results block explicitly exits. An idle event loop means a test stalled.
+process.once('beforeExit', () => {
+  console.error('Stream tests did not finish');
+  process.exitCode = 1;
+});
+
 let passed = 0;
 let failed = 0;
 
@@ -330,7 +336,104 @@ const p18 = testAsync('renderStream handles deferred load rejection and cancella
   assert(signal.aborted && cancelled.body.length === 0, 'disconnect cancels loading and skips a late body');
 });
 
-Promise.all([p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16, p17, p18]).then(() => {
+/** Check the builder's own asynchronous work after the loader resolves. */
+const asyncBody = testAsync('renderStream waits for asynchronous body appends', async () => {
+  const doc = new Document();
+  doc.h1('Shell');
+  const html = await collectStream(doc.renderStream({
+    loadBody: async () => async page => {
+      page.p('First');
+      await Promise.resolve();
+      page.p('Last');
+    },
+  }));
+
+  assert(html.endsWith('<h1>Shell</h1><p>First</p><p>Last</p></body></html>'), 'all appends precede closing tags');
+  assert(doc.output() === html && doc.body.length === 0, 'async output is retained and body released');
+});
+
+/** A rejection after the shell must reach the reader and release partial content. */
+const failedBody = testAsync('renderStream forwards asynchronous builder errors', async () => {
+  const doc = new Document();
+  const failure = new Error('Unable to append body');
+  const stream = doc.renderStream({
+    loadBody: () => async page => {
+      page.p('Partial');
+      await Promise.resolve();
+      throw failure;
+    },
+  });
+
+  await require('node:assert/strict').rejects(collectStream(stream), error => error === failure);
+  assert(doc.body.length === 0, 'rejected builder releases its partial body');
+});
+
+/** Observe close separately because a reasonless destroy can skip both error and end. */
+const missingReason = testAsync('deferred failures always emit an error', async () => {
+  for (const loadBody of [() => Promise.reject(null), () => () => Promise.reject()]) {
+    const doc = new Document();
+    doc.h1('Shell');
+    const stream = doc.renderStream({ loadBody });
+    let failure;
+    stream.on('error', error => { failure = error; });
+    const closed = new Promise(resolve => stream.once('close', resolve));
+    stream.resume();
+    await closed;
+
+    assert(failure instanceof Error, 'a missing rejection reason still emits an Error');
+    assert(doc.body.length === 0, 'reasonless rejection releases the shell');
+  }
+});
+
+const simulateStall = process.argv[2] === '--stall-cancellation';
+
+/** Run after the other streams so no competing render can consume a recycled element. */
+async function checkCancelledBuilder() {
+  const doc = new Document();
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  let started;
+  const building = new Promise(resolve => { started = resolve; });
+  const stream = doc.renderStream({
+    loadBody: signal => async page => {
+      const partial = page.div();
+      if (!simulateStall) started(signal);
+      await pending;
+      partial.text('Late write');
+      page.p('Late');
+    },
+  });
+
+  stream.resume();
+  const signal = await building;
+  const closed = require('node:events').once(stream, 'close');
+  // A full pool would hide premature recycling of the pending builder's div.
+  require('../lib/pools').resetPools();
+  stream.destroy();
+  await closed;
+  const other = new Document();
+  other.div('Independent');
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  assert(other.render().includes('<div>Independent</div>'), 'pending builder elements stay isolated from other pages');
+  assert(signal.aborted && doc.body.length === 0, 'cancelled builder cannot leave late rows behind');
+}
+
+Promise.all([
+  p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16, p17, p18, asyncBody,
+  failedBody, missingReason,
+]).then(() => testAsync('destroy during async append discards late content', checkCancelledBuilder)).then(() => {
+  // An unresolved promise alone does not keep Node alive. Check the actual child exit status.
+  if (!simulateStall) test('an unfinished cancellation test fails the suite', () => {
+    const child = require('node:child_process').spawnSync(process.execPath, [__filename, '--stall-cancellation'], {
+      encoding: 'utf8',
+      timeout: 10000,
+      windowsHide: true,
+    });
+    if (child.error) throw child.error;
+    assert(child.status === 1 && child.stderr.includes('Stream tests did not finish'), 'stalled runner reports failure');
+  });
+
   console.log(`\n${'='.repeat(40)}`);
   console.log(`Results: ${passed} passed, ${failed} failed`);
   console.log('='.repeat(40));

@@ -15,6 +15,13 @@ rather than complete records.
 
 ### Performance
 
+- Plain elements defer CSS map allocation and single-class elements avoid a
+  separate class set. Recycled elements release references to the previous
+  document and nested elements respect the configured pool limit.
+- Dashboard benchmarks report GC activity, sample memory during construction
+  and collect at least 100 untraced browser updates. Local baseline and comparison
+  commands check throughput, p95 latency and memory across three rounds.
+
 - Keyed table lists update simple text cells in place without building a
   replacement DOM row for each item.
 - Keyed table rows with property getters use the normal renderer, preserving
@@ -141,6 +148,15 @@ rather than complete records.
   blocks it silently.
 
 ### Fixed
+
+- Retrying a failed reactive table list no longer leaves duplicate rows or callbacks,
+  including when the empty row cannot be serialized.
+- Deferred streams wait for asynchronous body builders and report their failures
+  through the stream. Disconnected builders retain their elements until they
+  finish so late writes cannot affect another page.
+- Deferred loaders and body builders that reject without a reason now emit a
+  stream error so callers can handle the failure.
+- The middleware refresh error counter now excludes failed cold renders.
 
 - `saveBundle()` rejects relative controller imports that resolve to generated
   output paths, accepts existing dotted directories, and retires a previously

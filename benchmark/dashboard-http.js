@@ -3,7 +3,7 @@
 const http = require('node:http');
 const { fork } = require('node:child_process');
 const { once } = require('node:events');
-const { monitorEventLoopDelay, performance } = require('node:perf_hooks');
+const { monitorEventLoopDelay, performance, PerformanceObserver } = require('node:perf_hooks');
 const { pipeline } = require('node:stream/promises');
 const { setTimeout: delayData } = require('node:timers/promises');
 const { Document, configure, createFragmentCache, metrics } = require('..');
@@ -27,6 +27,7 @@ const staleGraceMs = 1000;
 const refreshDelayMs = 100;
 const memorySampleIntervalMs = 15000;
 const shellHeading = '<h1>Operations dashboard</h1>';
+const browserSamples = 100;
 
 function dashboard(includeRows = true, bulkRows = false, reactiveRows = false) {
   const doc = new Document();
@@ -133,6 +134,16 @@ function serve(mode) {
   let buildMs = 0;
   let peakHeap = 0;
   let peakRss = 0;
+  let gcMs = 0;
+  let collections = 0;
+  /** Accumulate durations without retaining individual GC records during a soak. */
+  function recordCollections(entries) {
+    for (const entry of entries) {
+      collections++;
+      gcMs += entry.duration;
+    }
+  }
+  const observer = new PerformanceObserver(list => recordCollections(list.getEntries()));
   const delay = monitorEventLoopDelay({ resolution: 1 });
   const sampleMemory = () => {
     const { heapUsed, rss } = process.memoryUsage();
@@ -143,6 +154,8 @@ function serve(mode) {
     const start = performance.now();
     const doc = dashboard(true, mode === 'bulk-rows', mode === 'reactive-rows');
     buildMs += performance.now() - start;
+    // The tree may already have been released by the response-end sample.
+    sampleMemory();
     builds++;
     return doc;
   };
@@ -237,6 +250,7 @@ function serve(mode) {
       peakRss = 0;
       if (mode !== 'warm-cache' && !usesExpiringCache) clearCache();
       metrics.reset();
+      observer.observe({ entryTypes: ['gc'] });
       delay.enable();
       sampleMemory();
       process.send('started');
@@ -247,8 +261,11 @@ function serve(mode) {
       process.send({ heapUsed, rss });
     } else if (message === 'stop') {
       delay.disable();
+      recordCollections(observer.takeRecords());
+      observer.disconnect();
       const counters = metrics.getStats().counters;
-      process.send({ builds, panelBuilds, buildMs, peakHeap, peakRss, counters, loopP99: delay.percentile(99) / 1e6 });
+      process.send({ builds, panelBuilds, buildMs, peakHeap, peakRss, collections, gcMs, counters,
+        loopP99: delay.percentile(99) / 1e6 });
       server.close(() => process.disconnect());
     }
   });
@@ -360,6 +377,8 @@ async function measure(mode, slow = false) {
       'loop p99 ms': stats.loopP99.toFixed(1),
       'heap MiB sampled max': mb(stats.peakHeap),
       'RSS MiB sampled max': mb(stats.peakRss),
+      'GC events': stats.collections,
+      'GC ms': stats.gcMs.toFixed(1),
       'builds': stats.builds,
       ...(soakSeconds ? { 'successful requests': samples.length, 'elapsed s': (elapsed / 1000).toFixed(1) } : {}),
       ...(compareStale ? {
@@ -431,7 +450,6 @@ async function measureReactiveBrowser() {
   const { chromium } = require('playwright');
   const server = fork(__filename, ['reactive-rows']);
   const pageCount = 2;
-  const updateRounds = 5;
   const timeout = 30000;
   let browser;
 
@@ -472,10 +490,10 @@ async function measureReactiveBrowser() {
     if (tracing) await sampleBrowserMemory(sessions, 0);
     const soakStart = performance.now();
     let nextCheckpoint = 0;
-    for (let round = 1; round <= updateRounds || (reactiveSoakSeconds
+    for (let round = 1; updates.length < browserSamples || (reactiveSoakSeconds
       && performance.now() - soakStart < reactiveSoakSeconds * 1000); round++) {
       const elapsed = performance.now() - soakStart;
-      const samplePaint = tracing && elapsed >= nextCheckpoint;
+      const samplePaint = tracing && elapsed < reactiveSoakSeconds * 1000 && elapsed >= nextCheckpoint;
       const events = [];
       const labels = samplePaint ? pages.map((_, index) => 'dashboard-update-' + round + '-' + index) : [];
       if (samplePaint) {
@@ -541,14 +559,14 @@ async function measureReactiveBrowser() {
 
     // With ten samples nearest-rank p95 is the maximum, so show its variation
     // across successive ten-update windows alongside the full-run percentile.
-    const shortWindowSize = updateRounds * pageCount;
+    const shortWindowSize = 10;
     const shortP95 = [];
     for (let offset = 0; offset + shortWindowSize <= updates.length; offset += shortWindowSize) {
       shortP95.push(Math.max(...updates.slice(offset, offset + shortWindowSize)));
     }
     const sorted = updates.sort((a, b) => a - b);
     if (!sorted.length) throw new Error('No untraced browser updates were measured.');
-    console.table([{
+    const result = {
       'browser pages': pageCount,
       'DOMContentLoaded ms': load.map(value => value.toFixed(1)).join(', '),
       'verified updates': updates.length + tracedUpdates.length,
@@ -566,7 +584,9 @@ async function measureReactiveBrowser() {
         'update to paint p50 ms': paintTimes.slice().sort((a, b) => a - b)[Math.ceil(paintTimes.length * .50) - 1].toFixed(1),
         'update to paint max ms': Math.max(...paintTimes).toFixed(1),
       } : {}),
-    }]);
+    };
+    console.table([result]);
+    return result;
   } catch (error) {
     throw new Error('Reactive browser benchmark failed: ' + error.message, { cause: error });
   } finally {
@@ -592,6 +612,16 @@ async function main() {
   if (deferOffscreenTables && !compareReactive) throw new Error('Offscreen table rendering requires reactive benchmark mode.');
   if ([Boolean(dataDelayMs), compareFragments, compareStale, compareBulk, compareReactive, Boolean(soakSeconds)].filter(Boolean).length > 1) {
     throw new Error('Select one optional dashboard benchmark mode per run.');
+  }
+  if (process.argv[2] === '--baseline' || process.argv[2] === '--compare') {
+    if (compareReactive || compareBulk || compareFragments || compareStale || dataDelayMs || soakSeconds
+      || deferOffscreenTables || reactiveUpdateRows !== rows) {
+      throw new Error('Use the standard dashboard workload for local baselines.');
+    }
+    const { runBaseline } = require('./dashboard-baseline');
+    return runBaseline(process.argv[2], measure, measureReactiveBrowser, {
+      rows, requests, concurrency, browserSamples,
+    });
   }
   if (compareReactive) {
     const { html: standardHtml, ...standard } = await measure('buffered');
@@ -660,7 +690,7 @@ async function main() {
   console.table(results);
 }
 
-if (process.argv[2]) {
+if (process.argv[2] && !['--baseline', '--compare'].includes(process.argv[2])) {
   serve(process.argv[2]);
 } else {
   main().catch(error => { console.error(error); process.exitCode = 1; });

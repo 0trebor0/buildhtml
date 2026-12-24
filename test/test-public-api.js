@@ -46,6 +46,48 @@ test('page options and renderFromJSON overloads', () => {
   assert(withOptions.includes('cached'));
 });
 
+/** Retrying a rejected list must produce only the corrected rows. */
+test('invalid tbody list leaves no partial rows or callbacks on retry', () => {
+  const doc = new api.Document();
+  doc.states({ rows: [{ id: 1 }, { id: 2 }] });
+  const table = doc.table();
+  const options = { containerTag: 'tbody', key: 'id' };
+  const callbacks = doc._callbackSources.length;
+
+  assert.throws(() => table.liveList('rows', row => ({
+    tag: row.id === 1 ? 'tr' : 'div',
+    children: [{ tag: 'td', text: row.id }],
+  }), options), /tbody item must be a tr/);
+  assert.strictEqual(table.children.length, 0);
+  assert.strictEqual(doc._callbackSources.length, callbacks);
+
+  table.liveList('rows', row => ({
+    tag: 'tr',
+    children: [{ tag: 'td', text: row.id }],
+  }), options);
+  assert.match(doc.render(), /<table><tbody[^>]*><tr><td>1<\/td><\/tr><tr><td>2<\/td><\/tr><\/tbody><\/table>/);
+});
+
+/** Even an unused empty row must serialize before list registration. */
+test('unserializable empty content leaves a reactive table safe to retry', () => {
+  const doc = new api.Document();
+  doc.states({ rows: [{ id: 1 }] });
+  const table = doc.table();
+  const options = { containerTag: 'tbody', key: 'id' };
+  const empty = { tag: 'tr', children: [{ tag: 'td', text: 0n }] };
+  const scripts = doc._inlineScripts.length;
+  const callbacks = doc._callbackSources.length;
+
+  assert.throws(() => table.liveList('rows', () => ({ tag: 'tr' }), { ...options, empty }), TypeError);
+  assert.strictEqual(table.children.length, 0);
+  assert.strictEqual(doc._callbackSources.length, callbacks);
+  assert.strictEqual(doc._inlineScripts.length, scripts);
+
+  table.liveList('rows', () => ({ tag: 'tr' }), options);
+  assert.strictEqual(doc._callbackSources.length, callbacks + 1);
+  assert.match(doc.render(), /<table><tbody[^>]*><tr><\/tr><\/tbody><\/table>/);
+});
+
 test('bulkRows matches ordinary escaped table markup and rejects a broken batch', () => {
   const { Document } = require('..');
   const values = ['A & B', '<tag> "quoted"'];

@@ -148,6 +148,80 @@ test('minHTML preserves whitespace-sensitive element contents', () => {
   }
 });
 
+/** Compare local performance at the agreed inclusive limits. */
+test('dashboard checks detect regressions at the boundary and reject incompatible results', () => {
+  const { compare } = require('../benchmark/dashboard-baseline');
+  const baseline = { profile: 'local', metrics: {
+    'buffered req/s': 100, 'slow heap MiB': 100, 'browser p95 ms': 100,
+  } };
+  const sample = { profile: 'local', metrics: {
+    'buffered req/s': 91, 'slow heap MiB': 114, 'browser p95 ms': 114,
+  } };
+
+  assert.deepStrictEqual(compare(baseline, sample), []);
+  sample.metrics = { 'buffered req/s': 90, 'slow heap MiB': 115, 'browser p95 ms': 115 };
+  assert.strictEqual(compare(baseline, sample).length, 3);
+  baseline.metrics['buffered req/s'] = 19;
+  sample.metrics['buffered req/s'] = 17.1;
+  assert(compare(baseline, sample).includes('buffered req/s'), 'decimal rate exactly 10% lower fails');
+  assert.throws(() => compare({ ...baseline, profile: 'other' }, sample), /profile/);
+  assert.throws(() => compare({ ...baseline, metrics: {} }, sample), /metric/);
+  sample.metrics['browser p95 ms'] = NaN;
+  assert.throws(() => compare(baseline, sample), /metric/);
+});
+
+/** Plain cells and single-class cells should not need hashed collections. */
+test('class and CSS indexes are lazy and stay independent across clones', () => {
+  const doc = new Document();
+  const cell = doc.create('td');
+  assert.strictEqual(cell._cssRules.rules, null);
+  assert.strictEqual(cell.cssText, '');
+  assert.deepStrictEqual([...cell._cssRules.entries()], []);
+  cell.addClass('ok ok').removeClass('missing');
+  assert.strictEqual(cell._classSet, null);
+  assert(cell.hasClass('ok'));
+
+  const copy = cell.clone();
+  copy.addClass('extra ok').removeClass('ok').addClass('extra');
+  assert.deepStrictEqual(copy._classes, ['extra']);
+  assert.deepStrictEqual(cell._classes, ['ok']);
+  cell.removeClass('ok').css({ color: 'red' });
+  assert(!cell.hasClass('ok'));
+  assert.strictEqual(cell._cssRules.size, 1);
+  assert.strictEqual(copy.cssText, '');
+  doc.clear();
+});
+
+/** Descendants can fill the pool before their ancestors return from recursion. */
+test('recycling nested elements respects the cap and releases document references', () => {
+  const { pools, resetPools } = require('../lib/pools');
+  const original = CONFIG.poolSize;
+  try {
+    configure({ poolSize: 1 });
+    resetPools();
+    const doc = new Document();
+    doc.div().span().addClass('one two').css({ color: 'blue' });
+    doc.render();
+    assert.strictEqual(pools.elements.length, 1);
+    const element = pools.elements[0];
+    assert.strictEqual(element._document, null);
+    assert.strictEqual(element._stateStore, null);
+    assert.strictEqual(element._ridGen, null);
+
+    const next = new Document();
+    const reused = next.div();
+    assert.strictEqual(reused, element);
+    assert.strictEqual(reused._document, next);
+    assert.strictEqual(reused.cssText, '');
+    assert(!reused.hasClass('one'));
+    assert(reused.id().attrs.id);
+    next.clear();
+  } finally {
+    configure({ poolSize: original });
+    resetPools();
+  }
+});
+
 test('the element pool and response cache stay within their configured bounds', () => {
   const { pools, resetPools } = require('../lib/pools');
   const api = require('..');

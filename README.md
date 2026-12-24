@@ -1355,7 +1355,8 @@ the streamed page. The default retains the completed output.
 
 To stream a shell during data loading, build the head and shell before calling
 `renderStream({ loadBody })`. The loader receives an abort signal and returns a
-synchronous function that appends the loaded body to the same document:
+function that appends the loaded body to the same document. If that function
+returns a promise, the stream waits for it before sending the remaining body:
 
 ```javascript
 doc.h1('Operations dashboard');
@@ -1370,8 +1371,9 @@ stream.pipe(res);
 ```
 
 The head and shell are emitted before the loader runs. Append body content in
-the returned function. Handle stream errors in your HTTP pipeline because an
-upstream error can occur after the response has started.
+the returned function. Use the abort signal to stop pending work on disconnect.
+Handle stream errors in your HTTP pipeline because either the loader or the
+body builder can fail after the response has started.
 
 That distinction decides whether streaming helps you. A subtree renders in a single call, so a page assembled under one root element emits its whole body as one chunk and streaming gains little over `render()`. Measured on 20,000 paragraphs: wrapped in a root `<div>`, 3 chunks with the first arriving at 81% of total render time; as 20,000 top-level nodes, 20,002 chunks with the first at 10%. Put several top-level nodes in the body if you want incremental delivery.
 
@@ -2109,7 +2111,10 @@ Run `npm run benchmark:dashboard` for a loopback HTTP benchmark with a
 separate server process for each mode. It reports throughput, first-byte and
 total latency, event-loop delay, sampled server memory, render counts, and
 errors. It compares uncached responses, cache hits, shared misses, and both
-stream retention modes under ordinary and throttled clients. Set
+stream retention modes under ordinary and throttled clients. Heap and RSS are
+sampled during the workload, including after dashboard construction and response
+completion. Shorter peaks can be missed. GC events and their total duration in
+milliseconds cover the measured server interval, excluding warmup. Set
 `BUILDHTML_DASHBOARD_ROWS`, `BUILDHTML_DASHBOARD_REQUESTS`, and
 `BUILDHTML_DASHBOARD_CONCURRENCY` to vary the load.
 Set `BUILDHTML_DASHBOARD_FETCH_MS` to compare streaming after a simulated data
@@ -2121,7 +2126,8 @@ uncached `tbody.bulkRows()`. Both pages include a reactive table. The benchmark 
 complete HTTP responses after normalizing the generated client runtime name.
 Set `BUILDHTML_DASHBOARD_REACTIVE=1` to compare ordinary and keyed reactive
 rows under HTTP load. It verifies the server-rendered table HTML and measures
-navigation and updates to every row in two concurrent Chromium pages.
+navigation and updates to every row in two concurrent Chromium pages. Each run
+uses at least 100 untraced update measurements across the two pages.
 Set `BUILDHTML_DASHBOARD_UPDATE_ROWS` to change only that many leading rows
 per update while still checking the values and identity of every row.
 Add `BUILDHTML_DASHBOARD_REACTIVE_SOAK_SECONDS` to sustain those updates and
@@ -2156,6 +2162,24 @@ npm run benchmark
 ```
 
 The benchmark validates renderer output before measuring throughput, latency, HTML size, gzip size, and compiled client-runtime size. Treat raw strings as a lower-bound baseline rather than a feature-equivalent renderer.
+
+### Local dashboard regression checks
+
+Run `npm run benchmark:dashboard -- --baseline` once on an idle machine with
+Playwright Chromium installed. After a change, run
+`npm run benchmark:dashboard -- --compare` on the same machine. Both commands
+use three rounds and take the median of each metric. Use the same Node and
+Playwright versions, CPU model, platform, row count, request count and concurrency.
+Leave optional benchmark modes off. The baseline lives in the ignored
+`.baseline/dashboard.json`. Recording refuses to overwrite an existing file.
+Move it aside before intentionally choosing a new reference.
+
+The comparison exits unsuccessfully if throughput falls by **10% or more**,
+or if total p95 latency, sampled peak heap or RSS rises by **15% or more**.
+It checks buffered responses and slow clients with and without output retention.
+The same 15% limit applies to browser update p95. GC measurements are diagnostic.
+These checks run locally and do not change CI. Repeat surprising results under
+similar load before attributing a difference to the code.
 
 ### Published results
 
