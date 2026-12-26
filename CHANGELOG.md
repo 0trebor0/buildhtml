@@ -13,6 +13,8 @@ rather than complete records.
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-26
+
 ### Fixed
 
 - Template head metadata and nested registered components now use the same
