@@ -1150,3 +1150,27 @@ P1 = address promptly. P2 = correctness, contract, documentation, or verificatio
   artifact changed. `NodeDef.children` is a compatible type widening, and the
   public arrays remain real JavaScript Arrays (`Array.isArray(...) === true`).
   No commit or push.
+
+## 2026-12-26 — Extensive verification matrix
+
+- Objective: run repeated automated, type, security, fuzz, packaging, browser,
+  and performance checks on the pending work.
+- Status: complete within the available environment. Worktree was clean at start
+  of the matrix aside from the pending audit-fix patch; no source changes were
+  made during the runs. Final `git diff --check` passed.
+- Node 26.13.1 / npm 11.20.0 Windows x64. `npm test` passed three consecutive
+  runs with all 27 suites each. `npm run test:types` passed twice, and the
+  documentation/example suite passed. The fuzz suite passed once with 20,000
+  iterations, then three seeded runs of 10,000 iterations each (seeds
+  1304699241, 8675309, and 42424242).
+- Three stress rounds passed for `test-security.js` (700 assertions per round),
+  `test-compile.js`, `test-stream.js` (62 assertions per round), and
+  `test-module-entry.js` (11 assertions per round). `npm pack --dry-run` exited 0
+  without creating a release artifact.
+- All declared benchmarks exited 0: render, runtime size, scaling, and
+  dashboard HTTP. The 10,000-row dashboard run used 48 requests per mode and
+  concurrency 8 with zero HTTP errors; buffered, retained/unretained streams,
+  warm cache, shared miss, and both slow-client modes completed.
+- `npm run test:browser` could not start because the Playwright Chromium
+  executable is not installed. No browser binary or dependency was downloaded.
+  Browser validation remains the only uncompleted stage.
