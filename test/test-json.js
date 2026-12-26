@@ -249,6 +249,86 @@ test('document snapshot preserves authored head and raw body markup', () => {
     'nested raw body markup survives the snapshot');
 });
 
+test('raw markup retains primitive-string public node values', () => {
+  const doc = new Document();
+  doc.raw('<b>same</b>');
+  doc.build({ type: 'text', content: '<b>same</b>' });
+  const element = doc.div();
+  element.appendUnsafe('<i>same</i>');
+  element.text('<i>same</i>');
+
+  assert(typeof doc.body[0] === 'string', 'document raw nodes remain strings');
+  assert(doc.body[0] === '<b>same</b>', 'document raw nodes preserve strict identity shape');
+  assert(typeof element.children[0] === 'string', 'element raw nodes remain strings');
+  assert(element.children[0] === '<i>same</i>', 'element raw nodes preserve strict identity shape');
+
+  const snapshot = doc.toJSON();
+  assert(snapshot.body[0].type === 'raw', 'the raw occurrence is marked raw');
+  assert(snapshot.body[1].type === 'text', 'the identical text occurrence stays text');
+  assert(snapshot.body[2].children[0].type === 'raw', 'nested raw markup is marked raw');
+  assert(snapshot.body[2].children[1].type === 'text', 'nested text remains escaped text');
+});
+
+test('raw node metadata follows child insertion, movement, and cloning', () => {
+  const doc = new Document();
+  const parent = doc.div();
+  const moved = doc.span('moved');
+  parent.appendUnsafe('<em>raw</em>');
+  parent.prependChild('before');
+  parent.insertAt(1, 'middle');
+  parent.child('strong').text('child');
+  parent.append(moved);
+  const clone = parent.clone();
+  parent.after(clone);
+
+  const snapshot = doc.toJSON();
+  const originalRaw = snapshot.body[0].children[2];
+  const cloneRaw = snapshot.body[1].children[2];
+  assert(originalRaw.type === 'raw', 'insertion preserves the original raw index');
+  assert(cloneRaw.type === 'raw', 'clone preserves raw-node metadata');
+  assert(snapshot.body[0].children.some((node, index) => index === 1 && node.type === 'text'),
+    'inserted escaped text remains text');
+
+  const movedDocument = new Document();
+  const movedParent = movedDocument.div();
+  const movedElement = movedDocument.span('moved');
+  movedDocument.raw('<mark>raw after element</mark>');
+  movedParent.append(movedElement);
+  const movedSnapshot = movedDocument.toJSON();
+  assert(movedSnapshot.body[1].type === 'raw',
+    'moving an element shifts raw metadata at document level');
+
+  const insertedDocument = new Document();
+  const insertedParent = insertedDocument.div();
+  insertedParent.appendUnsafe('<mark>raw after inserted elements</mark>');
+  insertedParent.prependChild(insertedDocument.span('prepend'));
+  insertedParent.insertAt(1, insertedDocument.span('insert'));
+  const insertedChildren = insertedDocument.toJSON().body[0].children;
+  assert(insertedChildren[2].type === 'raw',
+    'element insertions shift nested raw metadata');
+});
+
+test('serialized raw and text nodes honour if', () => {
+  const doc = new Document();
+  doc.build([
+    { type: 'raw', content: '<b>hidden raw</b>', if: false },
+    { type: 'raw', content: '<i>shown raw</i>', if: true },
+    { type: 'text', content: 'hidden text', if: false },
+    { type: 'text', content: 'shown text', if: true },
+  ]);
+  doc.section().build([
+    { type: 'raw', content: '<u>hidden nested raw</u>', if: false },
+    { type: 'raw', content: '<u>shown nested raw</u>', if: true },
+  ]);
+
+  const html = doc.render();
+  assert(!html.includes('hidden'), 'false serialized nodes are omitted');
+  assert(html.includes('<i>shown raw</i>'), 'true raw node renders at document level');
+  assert(html.includes('shown text'), 'true text node renders at document level');
+  assert(html.includes('<section><u>shown nested raw</u></section>'),
+    'true nested raw node renders');
+});
+
 test('head nonce protects generated render scripts', () => {
   const doc = new Document({ nonce: 'constructor-nonce' });
   doc.head.setNonce('head-nonce');

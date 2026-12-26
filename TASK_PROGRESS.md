@@ -1065,3 +1065,37 @@ P1 = address promptly. P2 = correctness, contract, documentation, or verificatio
 - Playwright Chromium suites remain unrun because the browser executable is not
   installed. No dependencies were installed, and no runtime or external service
   was contacted. No commit or push.
+
+## 2026-12-26 — Final pending-patch review
+
+- Objective: review the complete pending patch without modifying production code.
+- Status: complete, with two actionable findings. The raw-markup marker currently
+  boxes body and child strings, changing the public `Element.children` and
+  `Document.body` value types despite declarations that promise primitive
+  strings. The new serialized raw-node branches also return before the common
+  `if` condition, so `{ type: 'raw', if: false }` is emitted.
+- Both findings were reproduced locally. `typeof doc.body[0]` became `object`
+  after `doc.raw('<b>x</b>')`, strict equality to the authored string was false,
+  and `build({ type: 'raw', content: '<b>VISIBLE</b>', if: false })` rendered the
+  gated markup. Production code was not changed.
+- Existing validation remains green: `npm.cmd test` reports all 27 suites passed,
+  `npm.cmd run test:types` exits 0, and `git diff --check` passes. Focused
+  raw-node probes confirmed the regressions. Browser suites were not run.
+
+## 2026-12-26 — Fix primitive raw-node and conditional regressions
+
+- Objective: preserve the public primitive-string tree contract while retaining
+  raw-markup snapshot fidelity, and make serialized raw/text nodes honor `if`.
+- Status: complete. Raw markup is now stored as a primitive string. Private
+  WeakMap metadata records its array position and follows insertion, removal,
+  movement, replacement, cloning, clearing, and element-pool reuse. `Element` and
+  document `build()` paths apply `if` before serialized raw/text shortcuts.
+- Modified `lib/{builder,document,element,pools}.js`, `test/test-json.js`,
+  `CHANGELOG.md`, and this log. Added regressions for public primitive identity,
+  identical raw/text occurrence disambiguation, nested and top-level conditions,
+  insertion shifts, document-level movement, and clone preservation.
+- Node 26.13.1: changed JavaScript syntax checks passed. The expanded JSON suite
+  passed twice at 88/0; the full `npm test` run reported all 27 suites passed;
+  `npm run test:types` and documentation examples exited 0; `git diff --check`
+  passed. No browser suites were run because the Playwright Chromium executable
+  remains unavailable. No dependencies or public signatures changed.

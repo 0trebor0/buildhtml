@@ -21,7 +21,8 @@ rather than complete records.
   inline scripts, while a nonce configured on `Head` protects generated scripts
   and styles on both buffered and streamed output. Raw markup nodes are emitted
   as `{ type: 'raw', content }`; snapshots containing them require this version
-  or newer to restore markup correctly.
+  or newer to restore markup correctly. Raw entries remain primitive strings in
+  public trees, and serialized raw/text entries honor `if` at either depth.
 - Keyframe compilation ignores inherited object properties, and the ESM entry
   point now exposes the declared named `responseCache` through a live proxy.
 - Template head metadata resolves variables in direct and prepared templates.
