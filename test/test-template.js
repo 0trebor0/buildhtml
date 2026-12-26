@@ -154,6 +154,18 @@ test('Raw HTML', () => {
   assert(html.includes('<strong>Bold</strong>'), 'raw html');
 });
 
+test('template text and raw HTML retain child encounter order', () => {
+  const html = renderTemplate([
+    'div',
+    '  span "first"',
+    '  ! <em>middle</em>',
+    '  | between',
+    '  b "last"',
+    '  ! <i>after</i>',
+  ].join('\n'));
+  assert(html.includes('<div><span>first</span><em>middle</em>between<b>last</b><i>after</i></div>'),
+    'element, raw HTML, and pipe text remain in authored order');
+});
 /* ---- Interpolation ---- */
 test('String interpolation', () => {
   const html = renderTemplate(`h1 "Hello #{name}"`, { name: 'Alice' });

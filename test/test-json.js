@@ -261,6 +261,8 @@ test('raw markup retains primitive-string public node values', () => {
   assert(doc.body[0] === '<b>same</b>', 'document raw nodes preserve strict identity shape');
   assert(typeof element.children[0] === 'string', 'element raw nodes remain strings');
   assert(element.children[0] === '<i>same</i>', 'element raw nodes preserve strict identity shape');
+  assert(Array.isArray(doc.body), 'document body remains a public Array');
+  assert(Array.isArray(element.children), 'element children remain a public Array');
 
   const snapshot = doc.toJSON();
   assert(snapshot.body[0].type === 'raw', 'the raw occurrence is marked raw');
@@ -306,6 +308,62 @@ test('raw node metadata follows child insertion, movement, and cloning', () => {
   const insertedChildren = insertedDocument.toJSON().body[0].children;
   assert(insertedChildren[2].type === 'raw',
     'element insertions shift nested raw metadata');
+
+  const direct = new Document();
+  direct.raw('<b>first raw</b>');
+  direct.body.unshift('inserted text');
+  direct.body.splice(1, 0, 'more text');
+  direct.body.push('<i>second raw</i>');
+  const directSnapshot = direct.toJSON();
+  assert(directSnapshot.body[0].type === 'text',
+    'direct unshift adds text without taking a raw marker');
+  assert(directSnapshot.body[2].type === 'raw',
+    'raw metadata survives direct splice');
+  assert(directSnapshot.body[3].type === 'text',
+    'direct push is text, not raw markup');
+
+  const assigned = new Document();
+  assigned.raw('<b>assigned raw</b>');
+  assigned.body[0] = '<b>assigned raw</b>';
+  assert(assigned.toJSON().body[0].type === 'text',
+    'direct index assignment clears raw classification');
+
+  const reordered = new Document();
+  reordered.raw('z-raw');
+  reordered.body.push('a-text');
+  reordered.body.sort();
+  const reorderedSnapshot = reordered.toJSON();
+  assert(reorderedSnapshot.body[0].type === 'text'
+    && reorderedSnapshot.body[1].type === 'raw',
+    'direct sort moves the raw marker with its value');
+  reordered.body.reverse();
+  const reversedSnapshot = reordered.toJSON();
+  assert(reversedSnapshot.body[0].type === 'raw',
+    'direct reverse moves the raw marker with its value');
+
+  const copied = new Document();
+  copied.body.push('plain');
+  copied.raw('<b>copied raw</b>');
+  copied.body.copyWithin(0, 1, 2);
+  assert(copied.toJSON().body[0].type === 'raw',
+    'direct copyWithin copies raw classification to its destination');
+
+  const undefinedSort = new Document();
+  undefinedSort.raw('z-raw');
+  undefinedSort.body.push(undefined);
+  undefinedSort.body.sort();
+  assert(undefinedSort.body[1] === undefined,
+    'tracked sort retains native undefined-last behavior');
+
+  const fractional = new Document();
+  const fractionalParent = fractional.div();
+  fractionalParent.appendUnsafe('<b>fractional raw</b>');
+  fractionalParent.insertAt(0.5, 'text');
+  const fractionalChildren = fractional.toJSON().body[0].children;
+  assert(fractionalChildren[0].type === 'text',
+    'fractional insert uses splice integer coercion for metadata');
+  assert(fractionalChildren[1].type === 'raw',
+    'fractional insertion leaves the shifted raw marker intact');
 });
 
 test('serialized raw and text nodes honour if', () => {

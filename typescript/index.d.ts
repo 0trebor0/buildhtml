@@ -843,7 +843,7 @@ export interface NodeDef {
   onDestroy?: (this: HTMLElement, state: Record<string, any>) => void;
   bind?: BindDescriptor | BindDescriptor[];
   liveList?: LiveListNodeDef;
-  children?: NodeDef[];
+  children?: Array<NodeDef | string | number | boolean>;
   component?: string;
   use?: ComponentFn;
   props?: Record<string, any>;

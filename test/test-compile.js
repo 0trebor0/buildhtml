@@ -26,6 +26,14 @@ assert.equal(doc.body.length, 4, 'failed class compilation preserves the tree');
 assert(doc.render().includes('Hello &lt;world&gt;'), 'normal render still works after compilation');
 assert.equal(doc.body.length, 0, 'normal rendering still consumes the source');
 
+const entityOnlyRaw = new Document();
+entityOnlyRaw.raw('&copy;');
+const entityOnlyClass = entityOnlyRaw.compile({ output: 'class', className: 'EntityOnlyRaw' });
+assert(entityOnlyClass.includes('.innerHTML="&copy;"'),
+  'entity-only raw markup is compiled through HTML parsing');
+assert(!entityOnlyClass.includes('createTextNode("&copy;")'),
+  'entity-only raw markup is not compiled as literal text');
+
 const cached = new Document({ cache: true, cacheKey: 'compile-cache-test' });
 cached.h1('Fresh compile');
 const { responseCache } = require('../index');

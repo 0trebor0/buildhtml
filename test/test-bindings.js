@@ -659,6 +659,17 @@ test('bindInput stateKey with special chars is JSON-escaped', () => {
   assert(html.includes('State["my\\"key"]'), 'key is JSON-escaped');
 });
 
+test('bindState target IDs containing dollar tokens are literal replacements', () => {
+  const doc = new Document();
+  const target = doc.button('Target').id('$&');
+  doc.button('Source').bindState(target, 'click', function () {
+    document.getElementById('__STATE_ID__').focus();
+  });
+  const html = doc.render();
+  assert(html.includes("getElementById('$&')"), 'dollar target ID is inserted literally');
+  assert(!html.includes("getElementById('__STATE_ID__')"), 'target placeholder is replaced');
+});
+
 /* ---- liveList itemFn: if conditional in NodeDef children ---- */
 test('liveList itemFn — if: false skips child in SSR output', () => {
   const { compileLiveList } = require('../lib/live');
@@ -704,7 +715,7 @@ test('_mkEl client runtime includes if:false null guard', () => {
 /* ---- _mkEl string children + html key (SSR/client parity) ---- */
 test('_mkEl handles string children (no TypeError)', () => {
   const { MK_EL_SRC } = require('../lib/live');
-  assert(MK_EL_SRC.includes('typeof d==="string"'), 'string child guard in _mkEl');
+  assert(MK_EL_SRC.includes('typeof d!=="object"'), 'primitive child guard in _mkEl');
   assert(MK_EL_SRC.includes('createTextNode'), 'creates text node for string children');
 });
 
@@ -719,6 +730,39 @@ test('liveList itemFn string child — SSR renders it', () => {
   const html = doc.render();
   assert(html.includes('Label: '), 'string child rendered in SSR');
   assert(html.includes('<strong>Alice</strong>'), 'element child still rendered');
+});
+
+test('liveList definitions preserve primitive children and text plus html', () => {
+  const { nodeDefToHtml, MK_EL_SRC } = require('../lib/live');
+  assert(nodeDefToHtml({ tag: 'p', children: [0, false, 42] }) === '<p>0false42</p>',
+    'SSR renders primitive children');
+  assert(nodeDefToHtml({ tag: 'p', text: 'before', html: '<b>after</b>' })
+    === '<p>before<b>after</b></p>', 'SSR preserves text before raw HTML');
+
+  const createdText = [];
+  const context = {
+    window: {},
+    document: {
+      createTextNode: text => ({ nodeType: 3, text }),
+      createElement: tag => {
+        const element = {
+          tag,
+          style: {},
+          children: [],
+          appendChild(child) { this.children.push(child); },
+          setAttribute() {},
+          addEventListener() {},
+        };
+        if (tag === 'template') element.content = { tag: 'fragment' };
+        return element;
+      },
+    },
+  };
+  vm.runInNewContext(MK_EL_SRC, context);
+  const built = context.window._mkEl({ tag: 'p', text: 'before', html: '<b>after</b>', children: [42] });
+  assert(built.children.map(node => node && (node.text || node.tag || node.nodeType)).join('|')
+    .startsWith('before|'), 'client appends text before raw HTML');
+  assert(built.children.length === 3, 'client preserves text, raw HTML, and primitive children');
 });
 
 test('_mkEl handles html key', () => {

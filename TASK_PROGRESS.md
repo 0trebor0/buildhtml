@@ -1099,3 +1099,54 @@ P1 = address promptly. P2 = correctness, contract, documentation, or verificatio
   `npm run test:types` and documentation examples exited 0; `git diff --check`
   passed. No browser suites were run because the Playwright Chromium executable
   remains unavailable. No dependencies or public signatures changed.
+
+## 2026-12-26 — Full project bug audit
+
+- Objective: review the committed project for high-confidence bugs after the raw
+  node fixes, without changing production code.
+- Status: complete, with eight actionable findings. Public direct mutations can
+  stale raw-index metadata; fractional `insertAt()` indexes are shifted using
+  different coercion than `splice()`; class/bundle compilation mistakes
+  entity-only raw markup for text; live-list client rebuilds discard `text` when
+  `html` is also present; live-list primitive children crash instead of rendering;
+  client CSS compilation consumes polluted prototypes; `.bhtml` child content
+  order moves text/raw HTML before elements; and replacement strings containing
+  `$` tokens corrupt state-target IDs.
+- Reviewed the production runtime, entry points, declarations, registered test
+  structure, and relevant documentation at commit `1467edd`. All eight findings
+  were reproduced with read-only local probes or generated-runtime checks.
+- `npm test` reported all 27 registered suites passed and `npm run test:types`
+  exited 0. `git diff --check` passed. Browser suites were unavailable because
+  the Playwright Chromium executable is not installed; browser-facing results
+  were verified from generated code and isolated runtime probes.
+- No production, test, type, dependency, or changelog files changed during this
+  review. This progress entry is the only worktree change.
+
+## 2026-12-26 — Fix all full-audit findings
+
+- Objective: fix the eight bugs reproduced by the 2026-12-26 full project audit.
+- Status: complete. Public body/child arrays are mutation-aware proxies that keep
+  raw-markup positions synchronized through direct assignment, standard array
+  mutators, tree operations, cloning, clearing, and pooling. Fractional insertion
+  uses splice-compatible integer coercion. Class compilation uses the explicit
+  raw marker instead of inferring markup from `<`.
+- Live-list SSR/client builders now share primitive-child behavior and append
+  `text`, raw `html`, and child nodes in the same order. Generated CSS compiles
+  own declarations only. Template text/raw nodes remain in authored order.
+  `bindState()` replacements containing `$` are inserted literally. The public
+  `NodeDef.children` type accepts string, number, and boolean children.
+- Modified `lib/{compiler,css,element,live,renderer,template}.js`,
+  `typescript/{example.ts,index.d.ts}`, `test/test-{bindings,compile,css,json,template}.js`,
+  `CHANGELOG.md`, and this log. Added focused regressions for all eight findings.
+  Before production edits, the regressions failed in JSON, compiler, bindings,
+  CSS, template, and declaration checks as recorded by the failed focused runs.
+- Node 26.13.1: affected JavaScript/ESM syntax checks passed; focused suites passed
+  twice, including 100 JSON assertions and the expanded live-list, template, CSS,
+  compiler, and type regressions. Full `npm test` reported all 27 suites passed,
+  `npm run test:types` and documentation examples exited 0, and `git diff --check`
+  passed. Playwright browser execution remains unavailable because Chromium is
+  not installed.
+- No dependency, package lock, production API signature, or generated release
+  artifact changed. `NodeDef.children` is a compatible type widening, and the
+  public arrays remain real JavaScript Arrays (`Array.isArray(...) === true`).
+  No commit or push.

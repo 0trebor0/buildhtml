@@ -42,6 +42,8 @@ type DashboardState = {
 };
 
 const typedStateDoc = page<DashboardState>('Typed state');
+const primitiveChildren: NodeDef = { tag: 'p', children: ['count: ', 0, false] };
+console.log(primitiveChildren.tag);
 const serializedElement: NodeDef = { type: 'element', tag: 'div', children: [] };
 const snapshotBody: NodeDef[] = [serializedElement];
 console.log(snapshotBody.length);

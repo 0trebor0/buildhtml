@@ -115,6 +115,17 @@ test('gap and its longhands and aliases keep author order in both compilers', ()
   assert(vm.runInContext('_bhDecls(css)', sandbox) === expected, 'client gap shorthand stays last');
 });
 
+test('client CSS declarations ignore inherited properties', () => {
+  const sandbox = vm.createContext({ document: {} });
+  vm.runInContext(clientCssRuntimeSource(), sandbox);
+  vm.runInContext('Object.prototype.inheritedAudit = "red";', sandbox);
+  try {
+    assert(vm.runInContext('_bhDecls({ color: "blue" })', sandbox) === 'color:blue;',
+      'prototype CSS properties are ignored');
+  } finally {
+    vm.runInContext('delete Object.prototype.inheritedAudit;', sandbox);
+  }
+});
 test('cross-prefix shorthands keep declaration order in both compilers', () => {
   const sandbox = vm.createContext({ document: {} });
   vm.runInContext(clientCssRuntimeSource(), sandbox);

@@ -28,6 +28,13 @@ rather than complete records.
 - Template head metadata resolves variables in direct and prepared templates.
   Lazy streams use one effective nonce, retained ESM cache methods follow cache
   replacement, and serialized element nodes remain valid in `NodeDef`.
+- Public body and child arrays remain mutation-safe for raw-markup snapshots,
+  including direct mutations and fractional insertion. Class output preserves
+  entity-only raw markup.
+- Reactive-list server and client paths agree for primitive children and combined
+  text/raw HTML, and client CSS ignores inherited declarations. Templates retain
+  authored child order, while generated state handlers preserve literal dollar
+  tokens in target IDs.
 
 ### Performance
 
