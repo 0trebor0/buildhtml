@@ -287,6 +287,21 @@ test('keyframes validates its name and every stop through the shared compiler', 
     'the valid stop of a partly invalid set still compiles');
 });
 
+test('keyframes ignores inherited stops from a polluted prototype', () => {
+  Object.prototype['25%'] = { display: 'none' };
+  try {
+    const doc = new Document();
+    doc.keyframes('safe', { from: { opacity: '0' }, to: { opacity: '1' } });
+    const style = styleBlocks(doc.render());
+    assert(!style.includes('25%'),
+      'an inherited keyframe stop is not compiled');
+    assert(style.includes('@keyframes safe{from{opacity:0;}to{opacity:1;}}'),
+      'own keyframe stops still compile in order');
+  } finally {
+    delete Object.prototype['25%'];
+  }
+});
+
 test('a global rule is compiled by the same code as a scoped one', () => {
   const doc = new Document();
   doc.globalCss('main > .row', { paddingTop: '4px', color: 'red' });

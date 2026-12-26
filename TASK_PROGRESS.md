@@ -961,3 +961,107 @@ P1 = address promptly. P2 = correctness, contract, documentation, or verificatio
 - Complete. Final --compare exited 0 on all 13 metrics against the original baseline. Across three rounds of 10,000 rows, 48 requests and concurrency 8, buffered throughput rose 22.6 to 29.6 req/s, total p95 356.3 to 272.8 ms. Median sampled peak heap MiB buffered/slow retained/slow unretained 323/1469/1165.6 to 281.9/824.9/782.4. Corresponding GC duration totals per batch (median ms) 643.8/709.5/660 to 457/425.6/413.5. Browser p95 77.2 to 69.1 ms. Sampling can miss peaks, and short runs do not establish long-term retention.
 - Verified 12 JS syntax checks, 26 internal tests repeatedly, all 27 automated suites, TypeScript --noEmit and four headless Chromium suites with .baseline/chromium. Four performance scripts exited 0, static 8,882/s, reactive 8,559/s. Extra async-shell, stale (181/400 stale hits) and reactive dashboard modes passed, zero HTTP errors, table HTML parity and 100 full browser updates passed. No manual UI run or long soak. git diff --check clean except the Git LF-to-CRLF notice for benchmark/dashboard-http.js.
 - Files for this pass: lib/{css,element,pools}.js, benchmark/{dashboard-http,dashboard-baseline}.js, test/test-internal-functions.js, README.md, CHANGELOG.md, tracked TASK_PROGRESS.md and ignored .baseline/dashboard.json. No dependency, CI, serialized application data or public API changes. No staging, commit or push.
+
+## 2026-12-26 — Learn the project
+
+- Objective: establish repository-specific facts and conventions for future work.
+- Status: complete.
+- Inspected `AGENTS.md`, `TASK_PROGRESS.md`, `package.json`, `README.md`,
+  `CONTRIBUTING.md`, `.gitignore`, `.npmignore`, `index.js`, `index.mjs`,
+  `lib/index.js`, `lib/document.js`, `lib/renderer.js`, `lib/builder.js`,
+  `test/run-all.js`, and `test/test-public-api.js`; also checked tracked hidden
+  files, lockfiles, Git state, and local Node/npm versions.
+- Confirmed a zero-runtime-dependency CommonJS Node.js library with an explicit
+  ESM wrapper, 27 standard-library test suites, separate browser/type checks,
+  hand-authored documentation, and no configured linter or formatter.
+- Modified `AGENTS.md` and this tracked progress file. Filled project facts and
+  added conventions for module boundaries, exports, tests, security validation,
+  and the package's server-rendering boundary. No runtime, API, dependency,
+  generated-file, or changelog changes.
+- Baseline `npm.cmd test` completed with exit code 0 on Node 26.13.1. The project
+  declares Node `>=18.0.0`; no lockfile or tracked GitHub workflow/policy files
+  are present. Remote branch protection remains unverified.
+- Final `git diff --check` passed and the complete diff was reviewed. A second
+  `npm.cmd test` run reported `All 27 automated suites passed.` with exit 0.
+  No behavior tests were added or updated for this documentation-only task.
+
+## 2026-12-26 — Full project review
+
+- Objective: review the entire project for actionable correctness, compatibility,
+  security, and test gaps without changing implementation.
+- Status: complete. Inspected all production modules in `lib/`, package entry
+  points and exports, public declarations, registered tests, project
+  documentation, and relevant examples and benchmarks. Existing edits to
+  `AGENTS.md` and this log were preserved.
+- Verified six actionable findings locally: `.bhtml` `meta(...)` calls a missing
+  parser method; document JSON snapshots omit supported head, script, and raw-body
+  content; `head.setNonce()` is not applied to generated reactive scripts; nested
+  template components ignore registered tags; keyframe compilation consumes
+  inherited properties; and TypeScript declares an ESM `responseCache` export that
+  does not exist.
+- Only this progress log was updated for the review. No runtime, test, type,
+  dependency, or changelog files changed. No fixes or persisted regressions were
+  added.
+- Node 26.13.1: `node test/run-all.js` reported all 27 suites passed, the
+  TypeScript declaration check exited 0, and syntax checks for runtime modules and
+  entry points exited 0. Each of the six findings was reproduced locally.
+  Playwright browser suites were not rerun. Final `git diff --check` passed and
+  the review remains read-only.
+
+## 2026-12-26 — Fix the six project review findings
+
+- Objective: fix every finding from the 2026-12-26 full project review.
+- Status: complete. Inspected the affected parser, document, CSS, ESM, declaration,
+  test, and documentation paths. Existing work in `AGENTS.md` and prior progress
+  entries was preserved.
+- Template head metadata now uses the existing attribute parser, and nested
+  registered components use the configured tag. Document JSON snapshots retain
+  raw links, raw head markup, authored inline scripts, and marked raw text/body
+  nodes; `callbacks: false` drops restored inline scripts. `Head` nonces now
+  consistently protect buffered and streamed generated output. Keyframes enumerate
+  own stops, and the ESM named `responseCache` export is a live proxy matching the
+  bundled declaration.
+- Modified `lib/{builder,css,document,element,shortcuts,template}.js`, `index.mjs`,
+  `typescript/index.d.ts`, `test/test-{css,json,module-entry,stream,template}.js`,
+  `README.md`, `docs/index.html`, `CHANGELOG.md`, and this log. Added regressions
+  for all six findings, `br()` raw snapshot retention, nonce override consistency,
+  cache replacement, and the inline-script callback opt-out.
+- Serialized output format changed for explicitly raw body nodes: snapshots now
+  emit `{ type: 'raw', content }`, which older buildhtml versions do not restore
+  as raw markup. Normal text nodes and existing element definitions are unchanged.
+- Before production edits, the regressions failed: template 190/2, JSON 60/8, CSS
+  169/2, module entry 10/1, and stream 59/1. After the first fix pass, all focused
+  suites passed twice. The JSON suite then passed twice at 71/0 after the final
+  security assertion.
+- Node 26.13.1: every changed JavaScript/ESM file passed `node --check`; `npm test`
+  reported all 27 automated suites passed; `npm run test:types` and
+  `node test/test-readme-examples.js` exited 0; final `git diff --check` passed.
+  `npm run test:browser` was attempted but could not start because the Playwright
+  Chromium executable is not installed (`npx playwright install` is required).
+- No dependency, package lock, production server, generated release artifact, or
+  public API signature changes. The named ESM export now matches the existing
+  declaration and CommonJS surface. No commit or push. Real-browser verification
+  remains uncompleted in this environment.
+
+## 2026-12-26 — Re-review and follow-up fixes
+
+- Objective: review the pending six-finding fix and repair any introduced
+  regressions before completion.
+- Status: complete. The read-only follow-up review reproduced four defects:
+  lazy streams could mix nonce values, retained ESM cache methods targeted a
+  replaced cache, direct/prepared template metadata did not interpolate, and
+  `NodeDef.type` excluded serialized element nodes.
+- Modified `lib/{document,template}.js`, `index.mjs`, `typescript/index.d.ts`,
+  `test/test-{module-entry,stream,template}.js`, `typescript/example.ts`,
+  `CHANGELOG.md`, and this log. Existing first-pass files were preserved.
+- Added regressions for a nonce changed after stream creation, a destructured
+  cache setter retained across policy replacement, direct and prepared dynamic
+  metadata, and the runtime `{ type: 'element' }` snapshot shape. The second
+  review's four focused cases failed before the fixes.
+- Node 26.13.1: every changed JavaScript/ESM file passed syntax checks; the four
+  focused suites and declaration check passed twice. The full `npm test` run
+  reported all 27 suites passed, `npm run test:types` exited 0, documentation
+  examples passed, and `git diff --check` passed.
+- Playwright Chromium suites remain unrun because the browser executable is not
+  installed. No dependencies were installed, and no runtime or external service
+  was contacted. No commit or push.

@@ -6,10 +6,9 @@
 // (metrics, Metrics, getCacheStats, healthCheck, resetPools and the compile*
 // helpers). Re-exporting explicitly is what makes `import { metrics }` work.
 //
-// `responseCache` is intentionally absent below. It is a live accessor that
-// returns a new cache whenever configure({ cacheLimit }) changes the limit, and a
-// static ESM binding would freeze the value captured at import time. Reach it
-// through the default export instead: `buildhtml.responseCache`.
+// The CommonJS `responseCache` accessor can return a new cache after a policy
+// change. This stable ESM proxy forwards every operation to the current cache,
+// avoiding a named binding that would otherwise freeze the first instance.
 
 import buildhtml from './index.js';
 
@@ -54,5 +53,17 @@ export const {
   compileHistoryRouter,
   compileViews,
 } = buildhtml;
+
+export const responseCache = new Proxy({}, {
+  get(_target, property) {
+    const cache = buildhtml.responseCache;
+    const value = Reflect.get(cache, property, cache);
+    if (typeof value !== 'function') return value;
+    return (...args) => {
+      const current = buildhtml.responseCache;
+      return Reflect.apply(Reflect.get(current, property, current), current, args);
+    };
+  },
+});
 
 export default buildhtml;

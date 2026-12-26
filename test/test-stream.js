@@ -77,11 +77,27 @@ const p3 = testAsync('renderStream with reactive state compiles script', async (
 
 /* ---- renderStream with nonce ---- */
 const p4 = testAsync('renderStream applies nonce to inline scripts', async () => {
-  const doc = new Document({ nonce: 'test123' });
+  const doc = new Document();
+  doc.head.setNonce('test123');
   doc.states({ x: 1 });
   doc.div().bind('x');
   const html = await collectStream(doc.renderStream());
-  assert(html.includes('nonce="test123"'), 'nonce applied in stream');
+  const scripts = html.match(/<script nonce="test123">/g) || [];
+  assert(scripts.length === 1, 'head nonce applied to generated stream script');
+});
+
+const p4b = testAsync('renderStream uses the late head nonce consistently', async () => {
+  const doc = new Document();
+  doc.head.setNonce('early-nonce');
+  doc.addStyle('body{color:red}');
+  doc.states({ x: 1 });
+  doc.div().bind('x').css({ color: 'blue' });
+  const stream = doc.renderStream();
+  doc.head.setNonce('late-nonce');
+  const html = await collectStream(stream);
+  const nonceTags = html.match(/<(?:style|script) nonce="late-nonce">/g) || [];
+  assert(nonceTags.length === 3, 'all lazy style and script tags use one late nonce');
+  assert(!html.includes('early-nonce'), 'the nonce was not captured before stream consumption');
 });
 
 /* ---- renderStream error path — stream destroyed on renderNode throw ---- */
@@ -420,7 +436,7 @@ async function checkCancelledBuilder() {
 }
 
 Promise.all([
-  p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16, p17, p18, asyncBody,
+  p1, p2, p3, p4, p4b, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16, p17, p18, asyncBody,
   failedBody, missingReason,
 ]).then(() => testAsync('destroy during async append discards late content', checkCancelledBuilder)).then(() => {
   // An unresolved promise alone does not keep Node alive. Check the actual child exit status.

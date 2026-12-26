@@ -209,7 +209,7 @@ const html = doc.render();</code></pre>
 
 const doc = page('Hello');
 doc.h1('Hello from ESM');</code></pre>
-        <p><code>responseCache</code> is not a named ESM export. It is a live accessor that returns a new cache whenever <code>configure({ cacheLimit })</code> changes the limit, and a static ESM binding would freeze the value captured at import time. Reach it through the default export instead: <code>buildhtml.responseCache</code>.</p>
+        <p><code>responseCache</code> is available as a named ESM export and through the CommonJS/default-export accessor. The named export is a stable proxy that forwards operations and reads to the current cache, including after configuration replaces it.</p>
         <p>Import a single area when you do not need the whole surface:</p>
         <pre><code>const { renderTemplate } = require('@trebor/buildhtml/template');
 const { createCachedRenderer } = require('@trebor/buildhtml/middleware');
@@ -1353,7 +1353,7 @@ card.build([
         <div class="table-wrap"><table>
           <thead><tr><th>Key</th><th>Type</th><th>Purpose</th></tr></thead>
           <tbody>
-            <tr><td><code>type</code> + <code>content</code></td><td><code>'text'</code>, string</td><td>Serialized text node. Valid inside <code>children</code>, where <code>toJSON()</code> emits it — not as a top-level node, which has no parent to receive the text.</td></tr>
+            <tr><td><code>type</code> + <code>content</code></td><td><code>'text'</code> or <code>'raw'</code>, string</td><td>Serialized escaped-text or explicitly authored raw-markup node. Either form restores at document level or inside <code>children</code>.</td></tr>
             <tr><td><code>cssText</code></td><td>string</td><td>Already-compiled CSS declarations — see the trust note below.</td></tr>
             <tr><td><code>events</code></td><td>array</td><td>Serialized event handlers as source strings.</td></tr>
             <tr><td><code>stateBindings</code></td><td>array</td><td>Serialized state bindings.</td></tr>
@@ -1393,12 +1393,12 @@ card.build([
             <tr><td><code>body</code></td><td>object or array</td><td>Node definitions for the body.</td></tr>
           </tbody>
         </table></div>
-        <p><code>toJSON()</code> additionally emits <code>metas</code>, <code>bodyClasses</code>, <code>globalState</code>, <code>styles</code>, <code>classStyles</code>, and <code>oncreateCallbacks</code>. <code>fromJSON()</code> reads both spellings, so <code>meta</code>/<code>metas</code>, <code>bodyClass</code>/<code>bodyClasses</code>, and <code>state</code>/<code>globalState</code> are interchangeable on input. <code>globalStyles</code> accepts the authored <code>{ selector: rules }</code> object <strong>and</strong> the array of compiled rule strings that <code>toJSON()</code> produces.</p>
+        <p><code>toJSON()</code> additionally emits <code>metas</code>, <code>bodyClasses</code>, <code>globalState</code>, <code>styles</code>, <code>classStyles</code>, <code>rawLinks</code>, <code>rawHead</code>, <code>inlineScripts</code>, and <code>oncreateCallbacks</code>. Authored raw body markup is represented by <code>{ type: 'raw', content }</code>. <code>fromJSON()</code> reads both spellings, so <code>meta</code>/<code>metas</code>, <code>bodyClass</code>/<code>bodyClasses</code>, and <code>state</code>/<code>globalState</code> are interchangeable on input. <code>globalStyles</code> accepts the authored <code>{ selector: rules }</code> object <strong>and</strong> the array of compiled rule strings that <code>toJSON()</code> produces.</p>
         <h3>Restoring untrusted JSON</h3>
         <div class="callout warning"><p><code>styles</code>, <code>globalStyles</code> (array form), <code>classStyles</code>, and a node's <code>cssText</code> are <strong>already-compiled CSS</strong> written into the <code>&lt;style&gt;</code> block verbatim — the same trust level as <code>appendUnsafe()</code>.</p></div>
         <p>Because a JSON payload may come from anywhere, <code>fromJSON()</code> rejects any of them containing markup, and re-validates serialized <code>events</code>, <code>computed</code>, <code>lifecycle</code>, and <code>oncreateCallbacks</code> sources against the same rules a live function passes through. Rejected entries are dropped and recorded; they never reach the page.</p>
         <p>Set <code>trustedCss: true</code> to skip the CSS markup check when restoring your own snapshot. The decision is made once at the top level and applies to every nested node, so a payload cannot grant itself the exemption. Leave it off for anything you did not produce.</p>
-        <p><code>fromJSON()</code> takes a second options argument. Pass <code>{ callbacks: false }</code> to <strong>drop</strong> every serialized callback in the payload — <code>events</code>, <code>on</code>, <code>bind</code>, <code>stateBindings</code>, <code>computed</code>, <code>lifecycle</code>, <code>onMount</code>/<code>onUpdate</code>/<code>onDestroy</code>, <code>liveList</code>, and <code>oncreateCallbacks</code> — rather than screening them:</p>
+        <p><code>fromJSON()</code> takes a second options argument. Pass <code>{ callbacks: false }</code> to <strong>drop</strong> every serialized callback in the payload — <code>events</code>, <code>on</code>, <code>bind</code>, <code>stateBindings</code>, <code>computed</code>, <code>lifecycle</code>, <code>onMount</code>/<code>onUpdate</code>/<code>onDestroy</code>, <code>liveList</code>, <code>oncreateCallbacks</code>, and <code>inlineScripts</code> — rather than screening them:</p>
         <pre><code class="language-javascript">doc.fromJSON(untrustedDefinition, { callbacks: false });</code></pre>
         <p>Screening rejects what it recognises as unsafe; dropping means no callback from that payload reaches the page at all. Like <code>trustedCss</code>, the decision is made once at the top level, so a nested node cannot re-enable callbacks for itself. Note that <code>trustedCss</code> is a key <em>inside</em> the payload while <code>callbacks</code> is an argument <em>you</em> pass, which is why a payload cannot set it.</p>
         <div class="callout warning"><p><code>renderFromJSON()</code> does not accept this option — its third argument configures the <code>Document</code>. To restore untrusted JSON, call <code>doc.fromJSON(def, { callbacks: false })</code> and render the document yourself.</p></div>

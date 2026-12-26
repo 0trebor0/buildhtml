@@ -26,6 +26,7 @@ import {
   responseCache,
   type CSSRules,
   type PageDef,
+  type NodeDef,
   type ComponentFn,
   type SelectOption,
   type TemplateAST,
@@ -41,6 +42,9 @@ type DashboardState = {
 };
 
 const typedStateDoc = page<DashboardState>('Typed state');
+const serializedElement: NodeDef = { type: 'element', tag: 'div', children: [] };
+const snapshotBody: NodeDef[] = [serializedElement];
+console.log(snapshotBody.length);
 typedStateDoc.states({
   activePage: 'overview',
   sidebarOpen: false,

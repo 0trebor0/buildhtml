@@ -219,6 +219,60 @@ test('title survives repeated round trips without re-escaping', () => {
   assert(twice.render().includes(expected), 'title unchanged after two round trips');
 });
 
+test('document snapshot preserves authored head and raw body markup', () => {
+  const doc = new Document();
+  doc.favicon('/icon.ico', 'image/x-icon');
+  doc.canonical('https://example.test/');
+  doc.preload('/font.woff2', 'font');
+  doc.rawHead('<meta name="author" content="BuildHTML">');
+  doc.inlineScript('window.snapshotInline = true;');
+  doc.raw('<section id="raw-body"><em>raw root</em></section>');
+  doc.br();
+  doc.create('div').appendUnsafe('<strong>raw child</strong>');
+
+  const html = roundTrip(doc).render();
+  assert(html.includes('rel="icon" href="/icon.ico" type="image/x-icon"'),
+    'favicon survives the snapshot');
+  assert(html.includes('<link rel="canonical" href="https://example.test/">'),
+    'canonical link survives the snapshot');
+  assert(html.includes('<link rel="preload" href="/font.woff2" as="font">'),
+    'preload survives the snapshot');
+  assert(html.includes('<meta name="author" content="BuildHTML">'),
+    'raw head markup survives the snapshot');
+  assert(html.includes('window.snapshotInline = true;'),
+    'inline script survives the snapshot');
+  assert(html.includes('<section id="raw-body"><em>raw root</em></section>'),
+    'top-level raw body markup survives the snapshot');
+  assert(html.includes('</section><br><div>'),
+    'the br shortcut survives the snapshot as markup');
+  assert(html.includes('<div><strong>raw child</strong></div>'),
+    'nested raw body markup survives the snapshot');
+});
+
+test('head nonce protects generated render scripts', () => {
+  const doc = new Document({ nonce: 'constructor-nonce' });
+  doc.head.setNonce('head-nonce');
+  doc.states({ count: 0 });
+  doc.span().bind('count');
+  doc.button('+1').onClick(function () { State.count++; });
+
+  const html = doc.render();
+  const generatedScripts = html.match(/<script nonce="head-nonce">/g) || [];
+  assert(generatedScripts.length === 1,
+    'the generated reactive script receives the head nonce');
+  assert(!html.includes('constructor-nonce'),
+    'a head nonce override is consistent across generated output');
+});
+
+test('callbacks false drops restored inline scripts', () => {
+  const restored = new Document().fromJSON({
+    inlineScripts: ['window.restoredInlineScript = true;'],
+  }, { callbacks: false });
+
+  assert(!restored.render().includes('window.restoredInlineScript'),
+    'serialized inline script code is not restored');
+});
+
 /* ---- Definition-shape edge cases ---- */
 
 test('a circular node definition is refused instead of exhausting the stack', () => {

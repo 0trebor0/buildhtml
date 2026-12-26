@@ -1009,8 +1009,10 @@ const html = renderFromJSON({
 Use `doc.toJSON()` and `doc.fromJSON()` for document serialization and restoration.
 Take the snapshot before rendering consumes the tree. Its binding and lifecycle
 descriptors remain intact when the source document is rendered afterwards.
+Authored raw links, raw head markup, inline scripts, and raw body markup are
+preserved alongside normal text and elements.
 
-`fromJSON()` takes a second options argument. `{ callbacks: false }` drops every serialized callback in the payload — events, bindings, computed, lifecycle, `liveList` and `oncreateCallbacks` — instead of screening them:
+`fromJSON()` takes a second options argument. `{ callbacks: false }` drops every serialized callback in the payload — events, bindings, computed, lifecycle, `liveList`, `oncreateCallbacks`, and `inlineScripts` — instead of screening them:
 
 ```javascript
 doc.fromJSON(untrustedDefinition, { callbacks: false });
@@ -2082,14 +2084,14 @@ doc.h1('Hello from ESM');
 console.log(doc.render());
 ```
 
-`responseCache` is a live accessor that returns a new cache when configuration
-changes its entry limit, lifetime, or byte cap. Reach it through the ESM default
-export:
+`responseCache` is available as both a named ESM export and the default export's
+live accessor. It forwards named-export operations to the current cache when
+configuration changes its entry limit, lifetime, or byte cap:
 
 ```javascript
-import buildhtml from '@trebor/buildhtml';
+import buildhtml, { responseCache } from '@trebor/buildhtml';
 
-console.log(buildhtml.responseCache.size);
+console.log(responseCache.size, buildhtml.responseCache.size);
 ```
 
 Import a single area when you do not need the whole surface:

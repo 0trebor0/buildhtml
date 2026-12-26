@@ -1,6 +1,6 @@
 'use strict';
 
-const { renderTemplate, compileTemplate, parseTemplate, renderFile, compileFile, templateEngine, components } = require('../index');
+const { renderTemplate, compileTemplate, parseTemplate, renderFile, compileFile, templateEngine, components, TemplateParser } = require('../index');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -298,6 +298,44 @@ test('Component usage', () => {
   assert(html.includes('<p>World</p>'), 'component body');
 
   components.unregister('Card');
+});
+
+test('Template head metadata parses attributes', () => {
+  const source = [
+    '---',
+    'meta(name="description" content="#{description}")',
+    'meta(property="og:title" content="BuildHTML")',
+    '---',
+    'main "Body"',
+  ].join('\n');
+  const html = compileTemplate(source, { description: 'Dynamic metadata' }).render();
+
+  assert(html.includes('<meta name="description" content="Dynamic metadata">'),
+    'named metadata is rendered');
+  assert(html.includes('<meta property="og:title" content="BuildHTML">'),
+    'property metadata is rendered');
+
+  const prepared = new TemplateParser().prepare(source);
+  const preparedHtml = prepared({ description: 'Prepared metadata' }).render();
+  assert(preparedHtml.includes('<meta name="description" content="Prepared metadata">'),
+    'prepared metadata is interpolated when variables arrive');
+});
+
+test('Nested template components retain their registered tag', () => {
+  components.register('ArticleCard', (el, props) => {
+    el.text(props.title || '');
+  }, { tag: 'article' });
+
+  try {
+    const html = renderTemplate([
+      'section',
+      '  @ArticleCard(title="Nested")',
+    ].join('\n'));
+    assert(html.includes('<section><article>Nested</article></section>'),
+      'nested component uses the registered article tag');
+  } finally {
+    components.unregister('ArticleCard');
+  }
 });
 
 /* ---- Data attributes ---- */

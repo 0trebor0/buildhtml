@@ -819,6 +819,8 @@ export interface LiveListNodeDef {
 }
 
 export interface NodeDef {
+  type?: 'element' | 'text' | 'raw';
+  content?: string;
   tag?: string;
   text?: string | number;
   html?: string;
@@ -864,7 +866,10 @@ export interface PageDef {
   noindex?: boolean | 'nofollow';
   meta?: MetaAttrs[];
   links?: string[];
+  rawLinks?: string[];
   scripts?: string[];
+  rawHead?: string[];
+  inlineScripts?: string[];
   cssVars?: Record<string, string>;
   globalStyles?: Record<string, CSSRules>;
   sharedClasses?: Record<string, CSSRules>;

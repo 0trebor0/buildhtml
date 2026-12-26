@@ -13,6 +13,21 @@ rather than complete records.
 
 ## [Unreleased]
 
+### Fixed
+
+- Template head metadata and nested registered components now use the same
+  attribute parser and configured root tag as their documented counterparts.
+- Document JSON snapshots preserve raw links, raw head and body markup, and
+  inline scripts, while a nonce configured on `Head` protects generated scripts
+  and styles on both buffered and streamed output. Raw markup nodes are emitted
+  as `{ type: 'raw', content }`; snapshots containing them require this version
+  or newer to restore markup correctly.
+- Keyframe compilation ignores inherited object properties, and the ESM entry
+  point now exposes the declared named `responseCache` through a live proxy.
+- Template head metadata resolves variables in direct and prepared templates.
+  Lazy streams use one effective nonce, retained ESM cache methods follow cache
+  replacement, and serialized element nodes remain valid in `NodeDef`.
+
 ### Performance
 
 - Plain elements defer CSS map allocation and single-class elements avoid a

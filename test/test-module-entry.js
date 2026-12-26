@@ -118,6 +118,26 @@ const asyncTests = (async () => {
     assert(ns.default.responseCache !== undefined, 'responseCache reachable via default export');
   });
 
+  await testAsync('ESM named responseCache export tracks the live cache', async () => {
+    assert(ns.responseCache !== undefined, 'responseCache named export exists');
+    const { set: setInCurrentCache } = ns.responseCache;
+    const key = 'esm-response-cache-review';
+    setInCurrentCache(key, 'named export');
+    assert.strictEqual(cjs.responseCache.get(key), 'named export',
+      'named export mutates the current CommonJS cache');
+    const originalLimit = cjs.CONFIG.cacheLimit;
+    cjs.configure({ cacheLimit: originalLimit + 1 });
+    try {
+      setInCurrentCache(key, 'replacement cache');
+      assert.strictEqual(cjs.responseCache.get(key), 'replacement cache',
+        'retained method follows a replacement CommonJS cache');
+    } finally {
+      cjs.configure({ cacheLimit: originalLimit });
+      ns.responseCache.delete(key);
+    }
+    ns.responseCache.delete(key);
+  });
+
   await testAsync('ESM entry actually renders a document', async () => {
     const doc = new ns.Document();
     doc.title('ESM');
